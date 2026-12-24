@@ -73,4 +73,51 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
 
         _ = await command.ExecuteNonQueryAsync();
     }
+
+    public async Task<UserCredentials?> GetUserByID(int userID)
+    {
+        const string sql = "SELECT Id, ApiPassword FROM adm_User WHERE Id = @userID";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@userID", userID);
+
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+            return null;
+
+        return new UserCredentials(reader.GetInt32(0), reader.IsDBNull(1) ? null : reader.GetString(1));
+    }
+
+    public async Task SavePassword(int userID, string passwordHash)
+    {
+        const string sql = "UPDATE adm_User SET ApiPassword = @password WHERE Id = @userID";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@userID", userID);
+        command.Parameters.AddWithValue("@password", passwordHash);
+
+        if (await command.ExecuteNonQueryAsync() == 0)
+            throw new InvalidOperationException($"Password was not saved: user {userID} not found.");
+    }
+
+    public async Task SaveMagicCode(int userID, string code, TimeSpan lifetime)
+    {
+        // Expiry uses the database clock, because that is what the code is checked against, here and on the old site.
+        const string sql = @"INSERT INTO adm_MagicCode (Code, InsertedBy, Deleted)
+                        VALUES (@code, @userID, DATEADD(second, @seconds, GetDate()))";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@code", code);
+        command.Parameters.AddWithValue("@userID", userID);
+        command.Parameters.AddWithValue("@seconds", (int)lifetime.TotalSeconds);
+
+        if (await command.ExecuteNonQueryAsync() == 0)
+            throw new InvalidOperationException("Magic code was not saved.");
+    }
 }

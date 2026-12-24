@@ -100,4 +100,39 @@ public class AuthenticationInteractorTests
         var logged = Assert.Single(log.Invocations, i => i.Method.Name == nameof(ILogger.Log));
         Assert.DoesNotContain("typed-by-mistake", logged.Arguments[2].ToString());
     }
+
+    [Fact]
+    public async Task CreateMagicCode_IsDifferentEveryTime()
+    {
+        Assert.NotEqual(await _interactor.CreateMagicCodeAsync(220), await _interactor.CreateMagicCodeAsync(220));
+    }
+
+    [Fact]
+    public async Task CreateMagicCode_InvalidUser_Throws()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => _interactor.CreateMagicCodeAsync(0));
+    }
+
+    [Fact]
+    public async Task ChangePassword_NewPasswordWorksOnNextLogin()
+    {
+        var hash = PasswordHasher.Hash("old password", Salt);
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(() => new UserCredentials(220, hash));
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(() => new UserCredentials(220, hash));
+        _dataAccess.Setup(x => x.SavePassword(220, It.IsAny<string>())).Callback((int _, string saved) => hash = saved).Returns(Task.CompletedTask);
+
+        await _interactor.ChangePasswordAsync(220, "old password", "nýtt lykilorð");
+
+        Assert.Equal(220, await _interactor.VerifyPasswordAsync("user", "nýtt lykilorð", Ip));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("user", "old password", Ip));
+    }
+
+    [Fact]
+    public async Task ChangePassword_UnknownUserOrNoPassword_Throws()
+    {
+        _dataAccess.Setup(x => x.GetUserByID(221)).ReturnsAsync(new UserCredentials(221, null));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.ChangePasswordAsync(220, "old password", "new password"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.ChangePasswordAsync(221, "old password", "new password"));
+        _dataAccess.Verify(x => x.SavePassword(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
+    }
 }

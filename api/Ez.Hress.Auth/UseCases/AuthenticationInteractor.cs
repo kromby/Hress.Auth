@@ -1,11 +1,16 @@
 using Ez.Hress.Auth.Entities;
 using Microsoft.Extensions.Logging;
+using System.Security.Cryptography;
 
 namespace Ez.Hress.Auth.UseCases;
 
 public class AuthenticationInteractor
 {
     private const string _class = nameof(AuthenticationInteractor);
+
+    /// <summary>Same minimum as Hress.Org's change-password page had.</summary>
+    public const int MinimumPasswordLength = 8;
+    public static readonly TimeSpan MagicCodeLifetime = TimeSpan.FromSeconds(60);
 
     private readonly AuthenticationInfo _authenticationInfo;
     private readonly IAuthenticationDataAccess _dataAccess;
@@ -61,5 +66,36 @@ public class AuthenticationInteractor
 
         await _dataAccess.SaveLoginInformation(userID, ipAddress);
         return _tokenIssuer.CreateAccessToken(userID).Value;
+    }
+
+    /// <summary>Legacy: creates a one-use magic code for the SPA → old site hand-over. The old site reads it from the database.</summary>
+    public async Task<string> CreateMagicCodeAsync(int userID)
+    {
+        if (userID <= 0)
+            throw new ArgumentException("UserID must be greater than 0", nameof(userID));
+
+        var code = RandomNumberGenerator.GetHexString(32, lowercase: true);
+        await _dataAccess.SaveMagicCode(userID, code, MagicCodeLifetime);
+        return code;
+    }
+
+    /// <summary>Changes a password, or throws <see cref="UnauthorizedAccessException"/> when the current password is wrong.</summary>
+    public async Task ChangePasswordAsync(int userID, string password, string newPassword)
+    {
+        if (string.IsNullOrWhiteSpace(password))
+            throw new ArgumentNullException(nameof(password));
+
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < MinimumPasswordLength)
+            throw new ArgumentException("New password is too short.", nameof(newPassword));
+
+        var user = await _dataAccess.GetUserByID(userID);
+        if (user == null || !PasswordHasher.Matches(PasswordHasher.Hash(password, _authenticationInfo.Salt), user.PasswordHash))
+        {
+            _log.LogWarning("[{Class}.{Method}] Wrong current password for user {UserID}.", _class, nameof(ChangePasswordAsync), userID);
+            throw new UnauthorizedAccessException();
+        }
+
+        await _dataAccess.SavePassword(userID, PasswordHasher.Hash(newPassword, _authenticationInfo.Salt));
+        _log.LogInformation("[{Class}.{Method}] Password changed for user {UserID}.", _class, nameof(ChangePasswordAsync), userID);
     }
 }
