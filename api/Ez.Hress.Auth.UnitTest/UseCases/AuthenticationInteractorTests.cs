@@ -32,6 +32,19 @@ public class AuthenticationInteractorTests
     }
 
     [Fact]
+    public async Task VerifyPassword_ShortPassword_StillWorks()
+    {
+        // The minimum length is for new passwords only. Users with an older, shorter one must be able to log in and change it.
+        var hash = PasswordHasher.Hash("abc", Salt);
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, hash));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, hash));
+        _dataAccess.Setup(x => x.SavePassword(220, hash, It.IsAny<string>())).ReturnsAsync(true);
+
+        Assert.Equal(220, await _interactor.VerifyPasswordAsync("user", "abc", Ip));
+        await _interactor.ChangePasswordAsync(220, "abc", "new password");
+    }
+
+    [Fact]
     public async Task VerifyPassword_WrongPassword_Throws()
     {
         _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, PasswordHasher.Hash("password", Salt)));

@@ -27,7 +27,7 @@ public class OAuthFunctionsTests
         issuer.Setup(x => x.CreateAccessToken(220)).Returns(new AccessToken("jwt", TimeSpan.FromDays(7)));
         _codes.Setup(x => x.TakeAuthorizationCode(It.IsAny<string>()))
             .ReturnsAsync(new AuthorizationCode("app", "https://a.example/cb", Challenge, 220, DateTimeOffset.UtcNow.AddMinutes(1)));
-        var registry = new OAuthClientRegistry([new OAuthClient("app", "App", ["https://a.example/cb"], [])]);
+        var registry = new OAuthClientRegistry([new OAuthClient("app", "App", ["https://a.example/cb"], ["https://a.example/"], ["https://a.example/profile"])]);
         _functions = new OAuthFunctions(
             new OAuthInteractor(registry, _codes.Object, issuer.Object, TimeProvider.System, Mock.Of<ILogger<OAuthInteractor>>()),
             _sessions, Mock.Of<ILogger<OAuthFunctions>>());
@@ -67,6 +67,33 @@ public class OAuthFunctionsTests
     {
         var result = Assert.IsType<ContentResult>(await _functions.RunAuthorize(Authorize(query, _sessions.CreateSession(220))));
         Assert.Equal(400, result.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("https://a.example/")]
+    [InlineData("https://a.example/profile")]
+    public void RunReturn_RegisteredAddress_Redirects(string uri)
+    {
+        var request = Authorize("?client_id=app&return_uri=" + Uri.EscapeDataString(uri), null);
+
+        var result = Assert.IsType<RedirectResult>(_functions.RunReturn(request));
+
+        Assert.Equal(uri, result.Url);
+        Assert.False(result.Permanent);
+        Assert.Equal("no-store", request.HttpContext.Response.Headers.CacheControl.ToString());
+        Assert.Equal("no-referrer", request.HttpContext.Response.Headers["Referrer-Policy"].ToString());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("?client_id=app&return_uri=https%3A%2F%2Fevil.example%2F")]
+    [InlineData("?client_id=app&return_uri=https%3A%2F%2Fa.example%2F&return_uri=https%3A%2F%2Fevil.example%2F")]
+    public void RunReturn_OtherAddress_ShowsErrorPageWithoutTheAddress(string query)
+    {
+        var result = Assert.IsType<ContentResult>(_functions.RunReturn(Authorize(query, null)));
+        Assert.Equal(400, result.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", result.ContentType);
+        Assert.DoesNotContain("example", result.Content);
     }
 
     [Fact]

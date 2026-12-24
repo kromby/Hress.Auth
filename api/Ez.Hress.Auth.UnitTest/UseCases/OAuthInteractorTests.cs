@@ -19,7 +19,7 @@ public class OAuthInteractorTests
     public OAuthInteractorTests()
     {
         var registry = new OAuthClientRegistry([
-            new OAuthClient("hress-org", "Hress.org", [Callback, "https://www.hress.org/cb?x=1"], []),
+            new OAuthClient("hress-org", "Hress.org", [Callback, "https://www.hress.org/cb?x=1"], ["https://www.hress.org/"], ["https://www.hress.org/profile"]),
             new OAuthClient("other", "Other", ["https://other.example/cb", Callback], []),
         ]);
         var issuer = new Mock<ITokenIssuer>();
@@ -106,6 +106,21 @@ public class OAuthInteractorTests
         var result = await _interactor.AuthorizeAsync(new AuthorizeRequest(responseType, "hress-org", Callback, state, challenge, method), 220);
         Assert.Equal(new AuthorizeResult(AuthorizeOutcome.Redirect, $"{Callback}?error={expected}"), result);
         Assert.Empty(_codes.Stored);
+    }
+
+    [Theory]
+    [InlineData("hress-org", "https://www.hress.org/", true)]
+    [InlineData("hress-org", "https://www.hress.org/profile", true)]
+    [InlineData("hress-org", "https://www.hress.org/profile/", false)]
+    [InlineData("hress-org", "https://www.hress.org.evil.example/", false)]
+    [InlineData("hress-org", Callback, false)]
+    [InlineData("hress-org", null, false)]
+    [InlineData("other", "https://www.hress.org/", false)]
+    [InlineData("unknown", "https://www.hress.org/", false)]
+    [InlineData(null, "https://www.hress.org/", false)]
+    public void CanReturnTo_OnlyRegisteredAddresses(string? clientID, string? uri, bool expected)
+    {
+        Assert.Equal(expected, _interactor.CanReturnTo(clientID, uri));
     }
 
     [Fact]

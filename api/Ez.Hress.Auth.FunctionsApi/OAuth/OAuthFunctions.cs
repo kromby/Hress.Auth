@@ -31,13 +31,7 @@ public class OAuthFunctions
     [Function("authorize")]
     public async Task<IActionResult> RunAuthorize([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "authorize")] HttpRequest req)
     {
-        RequestUtil.DisableCaching(req);
-        // The globalHeaders in staticwebapp.config.json don't apply to API responses.
-        var headers = req.HttpContext.Response.Headers;
-        headers["Referrer-Policy"] = "no-referrer";
-        headers.XFrameOptions = "DENY";
-        headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'";
-        headers.XContentTypeOptions = "nosniff";
+        SetHeaders(req);
 
         var query = req.Query;
         var request = new AuthorizeRequest(
@@ -54,13 +48,25 @@ public class OAuthFunctions
         {
             AuthorizeOutcome.Redirect => new RedirectResult(result.Location!),
             AuthorizeOutcome.LoginRequired => new RedirectResult(LoginPage + req.QueryString.Value),
-            _ => new ContentResult
-            {
-                StatusCode = StatusCodes.Status400BadRequest,
-                ContentType = "text/plain; charset=utf-8",
-                Content = "Innskráningarbeiðnin er ekki gild. Farðu aftur á síðuna sem þú komst frá og reyndu aftur.",
-            },
+            _ => ErrorPage.InvalidRequest(),
         };
+    }
+
+    /// <summary>
+    /// Sends the user back to an app from the log-out and change-password pages, if the app has registered the address.
+    /// The pages use this so they never follow an address from their own query.
+    /// </summary>
+    [Function("return")]
+    public IActionResult RunReturn([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "return")] HttpRequest req)
+    {
+        SetHeaders(req);
+
+        var uri = Single(req.Query["return_uri"]);
+        if (_oauthInteractor.CanReturnTo(Single(req.Query["client_id"]), uri))
+            return new RedirectResult(uri!);
+
+        _log.LogWarning("[{Class}.{Method}] Refused: the address is not registered for the client.", _class, nameof(RunReturn));
+        return ErrorPage.InvalidRequest();
     }
 
     /// <summary>
@@ -90,6 +96,17 @@ public class OAuthFunctions
             _log.LogWarning("[{Class}.{Method}] Refused with '{Error}': {Reason}", _class, method, ex.Error, ex.Message);
             return new BadRequestObjectResult(new ErrorResponse(ex.Error));
         }
+    }
+
+    /// <summary>For responses the browser navigates to. The globalHeaders in staticwebapp.config.json don't apply to API responses.</summary>
+    private static void SetHeaders(HttpRequest req)
+    {
+        RequestUtil.DisableCaching(req);
+        var headers = req.HttpContext.Response.Headers;
+        headers["Referrer-Policy"] = "no-referrer";
+        headers.XFrameOptions = "DENY";
+        headers.ContentSecurityPolicy = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'";
+        headers.XContentTypeOptions = "nosniff";
     }
 
     private static async Task<IFormCollection> ReadFormAsync(HttpRequest req)

@@ -6,7 +6,7 @@ namespace Ez.Hress.Auth.UnitTest.FunctionsApi;
 public class ClientSettingsTests
 {
     private static string Client(string uri = "https://a.example/cb", string id = "app") =>
-        $$"""{"client_id":"{{id}}","name":"App","redirect_uris":["{{uri}}"],"post_logout_redirect_uris":["https://a.example/"]}""";
+        $$"""{"client_id":"{{id}}","name":"App","redirect_uris":["{{uri}}"],"post_logout_redirect_uris":["https://a.example/"],"return_uris":["https://a.example/profile"]}""";
 
     [Fact]
     public void ParseRegistry_ReadsClients()
@@ -15,6 +15,7 @@ public class ClientSettingsTests
         Assert.Equal("App", client.Name);
         Assert.Equal(["https://a.example/cb"], client.RedirectUris);
         Assert.Equal(["https://a.example/"], client.PostLogoutRedirectUris);
+        Assert.Equal(["https://a.example/profile"], client.ReturnUris);
     }
 
     [Theory]
@@ -52,9 +53,18 @@ public class ClientSettingsTests
         Assert.Throws<ArgumentException>(() => ClientSettings.ParseRegistry($"[{Client()},{Client()}]"));
     }
 
+    [Fact]
+    public void ParseRegistry_WithoutOptionalAddresses_ReadsClient()
+    {
+        var client = ClientSettings.ParseRegistry("""[{"client_id":"app","name":"App","redirect_uris":["https://a.example/cb"]}]""").Find("app")!;
+        Assert.Empty(client.PostLogoutRedirectUris);
+        Assert.Empty(client.ReturnUris);
+    }
+
     [Theory]
     [InlineData("[null]")]
     [InlineData("""[{"client_id":"app","name":"App"}]""")]
+    [InlineData("""[{"client_id":"app","name":"App","redirect_uris":["https://a.example/cb"],"return_uris":["http://a.example/"]}]""")]
     [InlineData("""[{"name":"App","redirect_uris":["https://a.example/cb"]}]""")]
     public void ParseRegistry_MissingValue_Throws(string json)
     {

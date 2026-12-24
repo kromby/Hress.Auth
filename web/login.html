@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="is">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Innskráning | Hress</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/site.css">
+  <script type="module" src="/js/login.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Innskráning</h1>
+    <noscript><p>Kveikja þarf á JavaScript í vafranum til að nota þessa síðu.</p></noscript>
+    <!-- "post" matters if the script fails to load: the password must never end up in the address. -->
+    <form id="form" method="post" action="/api/login" hidden>
+      <p id="reason" hidden>Skráðu þig inn til að breyta lykilorðinu.</p>
+      <label for="username">Notendanafn</label>
+      <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+      <label for="password">Lykilorð</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit">Innskrá</button>
+      <p id="message" class="message" role="alert"></p>
+    </form>
+    <div id="done" tabindex="-1" hidden>
+      <p>Innskráning er virk í þessum vafra.</p>
+      <p><a href="/password">Breyta lykilorði</a></p>
+      <p><a href="/logout">Útskrá</a></p>
+    </div>
+  </main>
+</body>
+</html>
