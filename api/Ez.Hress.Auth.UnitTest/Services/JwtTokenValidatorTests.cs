@@ -47,6 +47,18 @@ public class JwtTokenValidatorTests
     }
 
     [Fact]
+    public void GetUserID_OtherAlgorithmWithRightKey_ReturnsNull()
+    {
+        // HS512 needs a longer key than HS256, so this test uses its own.
+        var longKey = Key + Key;
+        var validator = new JwtTokenValidator(new AuthenticationInfo(longKey, "issuer", "audience", "salt"), Mock.Of<ILogger<JwtTokenValidator>>());
+        string Signed(string algorithm) => Token("issuer", "audience", "220", 5, new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(longKey)), algorithm));
+
+        Assert.Equal(220, validator.GetUserID(Signed(SecurityAlgorithms.HmacSha256)));
+        Assert.Null(validator.GetUserID(Signed(SecurityAlgorithms.HmacSha512)));
+    }
+
+    [Fact]
     public void GetUserID_Unsigned_ReturnsNull()
     {
         Assert.Null(_validator.GetUserID(Token("issuer", "audience", "220", 5, null)));

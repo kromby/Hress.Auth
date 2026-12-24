@@ -88,7 +88,7 @@ public class OAuthFunctions
         catch (OAuthException ex)
         {
             _log.LogWarning("[{Class}.{Method}] Refused with '{Error}': {Reason}", _class, method, ex.Error, ex.Message);
-            return new BadRequestObjectResult(new TokenErrorResponse(ex.Error));
+            return new BadRequestObjectResult(new ErrorResponse(ex.Error));
         }
     }
 

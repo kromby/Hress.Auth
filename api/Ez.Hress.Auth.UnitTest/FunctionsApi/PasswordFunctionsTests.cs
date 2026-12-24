@@ -1,6 +1,7 @@
 using Ez.Hress.Auth.Entities;
 using Ez.Hress.Auth.FunctionsApi;
 using Ez.Hress.Auth.FunctionsApi.Password;
+using Ez.Hress.Auth.Services;
 using Ez.Hress.Auth.UseCases;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -15,14 +16,19 @@ public class PasswordFunctionsTests
 {
     private const string ValidBody = """{"password":"old password","newPassword":"new password"}""";
 
+    private static readonly AuthenticationInfo Info = new("token-key-token-key-token-key-0123456789", "issuer", "audience", "salt");
+    private static readonly string OldHash = PasswordHasher.Hash("old password", "salt");
+    private static readonly string NewHash = PasswordHasher.Hash("new password", "salt");
+
     private readonly Mock<IAuthenticationDataAccess> _dataAccess = new();
     private readonly SessionInteractor _sessions = new(new SessionInfo("session-key-session-key-session-key-0123456789", "issuer", TimeSpan.FromDays(30)), Mock.Of<ILogger<SessionInteractor>>());
     private readonly PasswordFunctions _functions;
 
     public PasswordFunctionsTests()
     {
-        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, PasswordHasher.Hash("old password", "salt")));
-        var interactor = new AuthenticationInteractor(new AuthenticationInfo("token-key-token-key-token-key-0123456789", "issuer", "audience", "salt"),
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, OldHash));
+        _dataAccess.Setup(x => x.SavePassword(220, OldHash, NewHash)).ReturnsAsync(true);
+        var interactor = new AuthenticationInteractor(Info,
             _dataAccess.Object, Mock.Of<ITokenIssuer>(), Mock.Of<ILogger<AuthenticationInteractor>>());
         _functions = new PasswordFunctions(interactor, _sessions, new PublicSite("https://auth.example"), Mock.Of<ILogger<PasswordFunctions>>());
     }
@@ -34,7 +40,7 @@ public class PasswordFunctionsTests
 
         Assert.IsType<AcceptedResult>(await _functions.RunChange(request));
 
-        _dataAccess.Verify(x => x.SavePassword(220, PasswordHasher.Hash("new password", "salt")), Times.Once);
+        _dataAccess.Verify(x => x.SavePassword(220, OldHash, NewHash), Times.Once);
         Assert.Equal("no-store", request.HttpContext.Response.Headers.CacheControl.ToString());
     }
 
@@ -42,7 +48,7 @@ public class PasswordFunctionsTests
     public async Task RunChange_WrongCurrentPassword_Returns401WithReason()
     {
         var result = await _functions.RunChange(Request("""{"password":"wrong","newPassword":"new password"}"""));
-        Assert.Equal("wrong_password", Assert.IsType<UnauthorizedObjectResult>(result).Value);
+        Assert.Equal(new ErrorResponse("wrong_password"), Assert.IsType<UnauthorizedObjectResult>(result).Value);
         AssertNotSaved();
     }
 
@@ -57,9 +63,12 @@ public class PasswordFunctionsTests
     [Fact]
     public async Task RunChange_AccessTokenInsteadOfSession_Returns401()
     {
-        var request = Request(ValidBody, session: null);
-        request.Headers["X-Custom-Authorization"] = "token " + _sessions.CreateSession(220);
-        Assert.IsType<UnauthorizedResult>(await _functions.RunChange(request));
+        var accessToken = new JwtTokenIssuer(Info).CreateAccessToken(220).Value;
+        var inHeader = Request(ValidBody, session: null);
+        inHeader.Headers["X-Custom-Authorization"] = "token " + accessToken;
+
+        Assert.IsType<UnauthorizedResult>(await _functions.RunChange(inHeader));
+        Assert.IsType<UnauthorizedResult>(await _functions.RunChange(Request(ValidBody, session: accessToken)));
         AssertNotSaved();
     }
 
@@ -106,7 +115,7 @@ public class PasswordFunctionsTests
         return request;
     }
 
-    private void AssertNotSaved() => _dataAccess.Verify(x => x.SavePassword(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
+    private void AssertNotSaved() => _dataAccess.Verify(x => x.SavePassword(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
 
     private static void AssertStatus(int expected, IActionResult result) =>
         Assert.Equal(expected, Assert.IsAssignableFrom<IStatusCodeActionResult>(result).StatusCode);

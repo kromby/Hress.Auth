@@ -90,18 +90,18 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
         return new UserCredentials(reader.GetInt32(0), reader.IsDBNull(1) ? null : reader.GetString(1));
     }
 
-    public async Task SavePassword(int userID, string passwordHash)
+    public async Task<bool> SavePassword(int userID, string currentHash, string newHash)
     {
-        const string sql = "UPDATE adm_User SET ApiPassword = @password WHERE Id = @userID";
+        const string sql = "UPDATE adm_User SET ApiPassword = @newHash WHERE Id = @userID AND ApiPassword = @currentHash";
 
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = new SqlCommand(sql, connection);
         command.Parameters.AddWithValue("@userID", userID);
-        command.Parameters.AddWithValue("@password", passwordHash);
+        command.Parameters.AddWithValue("@currentHash", currentHash);
+        command.Parameters.AddWithValue("@newHash", newHash);
 
-        if (await command.ExecuteNonQueryAsync() == 0)
-            throw new InvalidOperationException($"Password was not saved: user {userID} not found.");
+        return await command.ExecuteNonQueryAsync() > 0;
     }
 
     public async Task SaveMagicCode(int userID, string code, TimeSpan lifetime)

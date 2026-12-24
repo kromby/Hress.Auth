@@ -68,7 +68,10 @@ public class AuthenticationInteractor
         return _tokenIssuer.CreateAccessToken(userID).Value;
     }
 
-    /// <summary>Legacy: creates a one-use magic code for the SPA → old site hand-over. The old site reads it from the database.</summary>
+    /// <summary>
+    /// Legacy: creates a magic code for the SPA → old site hand-over, valid for 60 seconds. The old site reads it from
+    /// the database and does not mark it as used, so it is not one-use there (unlike <see cref="LoginWithMagicCodeAsync"/>).
+    /// </summary>
     public async Task<string> CreateMagicCodeAsync(int userID)
     {
         if (userID <= 0)
@@ -82,6 +85,9 @@ public class AuthenticationInteractor
     /// <summary>Changes a password, or throws <see cref="UnauthorizedAccessException"/> when the current password is wrong.</summary>
     public async Task ChangePasswordAsync(int userID, string password, string newPassword)
     {
+        if (userID <= 0)
+            throw new ArgumentException("UserID must be greater than 0", nameof(userID));
+
         if (string.IsNullOrWhiteSpace(password))
             throw new ArgumentNullException(nameof(password));
 
@@ -89,13 +95,19 @@ public class AuthenticationInteractor
             throw new ArgumentException("New password is too short.", nameof(newPassword));
 
         var user = await _dataAccess.GetUserByID(userID);
-        if (user == null || !PasswordHasher.Matches(PasswordHasher.Hash(password, _authenticationInfo.Salt), user.PasswordHash))
+        var currentHash = PasswordHasher.Hash(password, _authenticationInfo.Salt);
+        if (user == null || !PasswordHasher.Matches(currentHash, user.PasswordHash))
         {
             _log.LogWarning("[{Class}.{Method}] Wrong current password for user {UserID}.", _class, nameof(ChangePasswordAsync), userID);
             throw new UnauthorizedAccessException();
         }
 
-        await _dataAccess.SavePassword(userID, PasswordHasher.Hash(newPassword, _authenticationInfo.Salt));
+        if (!await _dataAccess.SavePassword(userID, currentHash, PasswordHasher.Hash(newPassword, _authenticationInfo.Salt)))
+        {
+            _log.LogWarning("[{Class}.{Method}] Password of user {UserID} was changed by a parallel request.", _class, nameof(ChangePasswordAsync), userID);
+            throw new UnauthorizedAccessException();
+        }
+
         _log.LogInformation("[{Class}.{Method}] Password changed for user {UserID}.", _class, nameof(ChangePasswordAsync), userID);
     }
 }

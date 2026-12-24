@@ -10,7 +10,8 @@ public interface IAuthenticationDataAccess
     /// <summary>Returns the credentials for a user id, or null when the user doesn't exist.</summary>
     Task<UserCredentials?> GetUserByID(int userID);
 
-    Task SavePassword(int userID, string passwordHash);
+    /// <summary>Replaces the password hash if it is still <paramref name="currentHash"/>. Returns false when it has changed in the meantime.</summary>
+    Task<bool> SavePassword(int userID, string currentHash, string newHash);
 
     Task SaveMagicCode(int userID, string code, TimeSpan lifetime);
 

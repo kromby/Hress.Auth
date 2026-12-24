@@ -21,7 +21,8 @@ public class MagicCodeFunctions
     }
 
     /// <summary>
-    /// Legacy: creates a one-use magic code that logs the user in on the old site (Hress.Org SPA → old site hand-over).
+    /// Legacy: creates a magic code, valid for 60 seconds, that logs the user in on the old site (Hress.Org SPA → old site hand-over).
+    /// The old site does not mark codes as used.
     /// Called cross-site by the Hress.Org SPA with its access token, so it accepts "options" for the CORS preflight.
     /// </summary>
     [Function("authenticateMagic")]

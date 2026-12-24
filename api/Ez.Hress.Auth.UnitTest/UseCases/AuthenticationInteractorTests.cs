@@ -119,7 +119,7 @@ public class AuthenticationInteractorTests
         var hash = PasswordHasher.Hash("old password", Salt);
         _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(() => new UserCredentials(220, hash));
         _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(() => new UserCredentials(220, hash));
-        _dataAccess.Setup(x => x.SavePassword(220, It.IsAny<string>())).Callback((int _, string saved) => hash = saved).Returns(Task.CompletedTask);
+        _dataAccess.Setup(x => x.SavePassword(220, hash, It.IsAny<string>())).Callback((int _, string _, string saved) => hash = saved).ReturnsAsync(true);
 
         await _interactor.ChangePasswordAsync(220, "old password", "nýtt lykilorð");
 
@@ -128,11 +128,26 @@ public class AuthenticationInteractorTests
     }
 
     [Fact]
+    public async Task ChangePassword_ChangedByParallelRequest_Throws()
+    {
+        var hash = PasswordHasher.Hash("old password", Salt);
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, hash));
+        _dataAccess.Setup(x => x.SavePassword(220, hash, It.IsAny<string>())).ReturnsAsync(false);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.ChangePasswordAsync(220, "old password", "new password"));
+    }
+
+    [Fact]
+    public async Task ChangePassword_InvalidUser_Throws()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => _interactor.ChangePasswordAsync(0, "old password", "new password"));
+    }
+
+    [Fact]
     public async Task ChangePassword_UnknownUserOrNoPassword_Throws()
     {
         _dataAccess.Setup(x => x.GetUserByID(221)).ReturnsAsync(new UserCredentials(221, null));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.ChangePasswordAsync(220, "old password", "new password"));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.ChangePasswordAsync(221, "old password", "new password"));
-        _dataAccess.Verify(x => x.SavePassword(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
+        _dataAccess.Verify(x => x.SavePassword(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 }

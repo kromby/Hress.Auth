@@ -10,7 +10,7 @@ namespace Ez.Hress.Auth.FunctionsApi.Password;
 
 public class PasswordFunctions
 {
-    /// <summary>Body of the 401 for a wrong current password, so the page can tell it from an expired session.</summary>
+    /// <summary>Error code in the 401 for a wrong current password, so the page can tell it from an expired session.</summary>
     internal const string WrongPassword = "wrong_password";
 
     private const string _class = nameof(PasswordFunctions);
@@ -71,7 +71,7 @@ public class PasswordFunctions
         }
         catch (UnauthorizedAccessException)
         {
-            return new UnauthorizedObjectResult(WrongPassword);
+            return new UnauthorizedObjectResult(new ErrorResponse(WrongPassword));
         }
         catch (Exception ex)
         {
