@@ -1,7 +1,11 @@
 using Ez.Hress.Auth.Entities;
 using Ez.Hress.Auth.UseCases;
 using Microsoft.Extensions.Logging;
+using Microsoft.IdentityModel.Tokens;
 using Moq;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
 
 namespace Ez.Hress.Auth.UnitTest.UseCases;
 
@@ -47,6 +51,20 @@ public class SessionInteractorTests
         var accessTokens = new AuthenticationInteractor(new AuthenticationInfo(SessionKey, "issuer", "audience", "salt"),
             Mock.Of<IAuthenticationDataAccess>(), Mock.Of<ILogger<AuthenticationInteractor>>());
         Assert.Null(Create().GetUserID(accessTokens.CreateAccessToken(220)));
+    }
+
+    [Theory]
+    [InlineData(5, 220)]
+    [InlineData(-5, null)]
+    public void GetUserID_ChecksExpiry(int minutesUntilExpiry, int? expected)
+    {
+        var expires = DateTime.UtcNow.AddMinutes(minutesUntilExpiry);
+        var session = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+            "issuer", SessionInfo.Audience, [new Claim(JwtRegisteredClaimNames.Sub, "220")],
+            notBefore: expires.AddHours(-1), expires: expires,
+            signingCredentials: new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(SessionKey)), SecurityAlgorithms.HmacSha256)));
+
+        Assert.Equal(expected, Create().GetUserID(session));
     }
 
     [Fact]

@@ -17,9 +17,9 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
         _log = log;
     }
 
-    public async Task<(int UserID, string? PasswordHash)?> GetUserByUsername(string username)
+    public async Task<UserCredentials?> GetUserByUsername(string username)
     {
-        _log.LogInformation("[{Class}.{Method}] Getting user '{Username}'", _class, nameof(GetUserByUsername), username);
+        _log.LogInformation("[{Class}.{Method}] Getting user by username", _class, nameof(GetUserByUsername));
         const string sql = "SELECT Id, ApiPassword FROM adm_User WHERE Username = @username";
 
         await using var connection = new SqlConnection(_connectionString);
@@ -31,7 +31,7 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
         if (!await reader.ReadAsync())
             return null;
 
-        return (reader.GetInt32(0), reader.IsDBNull(1) ? null : reader.GetString(1));
+        return new UserCredentials(reader.GetInt32(0), reader.IsDBNull(1) ? null : reader.GetString(1));
     }
 
     public async Task<int> RedeemMagicCode(string code)

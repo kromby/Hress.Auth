@@ -1,4 +1,4 @@
-namespace Ez.Hress.Auth.Entities;
+namespace Ez.Hress.Auth.FunctionsApi;
 
 /// <summary>
 /// Origins that may call the auth API from a browser on another site (e.g. Hress.Org calling POST /api/token).

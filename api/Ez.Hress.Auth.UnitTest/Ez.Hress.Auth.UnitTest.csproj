@@ -21,6 +21,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Ez.Hress.Auth\Ez.Hress.Auth.csproj" />
+    <ProjectReference Include="..\Ez.Hress.Auth.FunctionsApi\Ez.Hress.Auth.FunctionsApi.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

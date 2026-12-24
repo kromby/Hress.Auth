@@ -13,6 +13,7 @@ var config = new ConfigurationBuilder()
     .Build();
 
 var corsPolicy = CorsPolicy.FromSetting(config["Ez.Hress.Auth.AllowedOrigins"]);
+var publicSite = new PublicSite(config["Ez.Hress.Auth.PublicOrigin"]);
 var dbConnectionInfo = new DbConnectionInfo(config["Ez.Hress.Database.ConnectionString"] ?? string.Empty);
 var authenticationInfo = new AuthenticationInfo(
     config["Ez.Hress.Auth.Key"] ?? string.Empty,
@@ -35,6 +36,7 @@ var host = new HostBuilder()
         services.ConfigureFunctionsApplicationInsights();
 
         services.AddSingleton(corsPolicy);
+        services.AddSingleton(publicSite);
         services.AddSingleton(dbConnectionInfo);
 
         // Authentication

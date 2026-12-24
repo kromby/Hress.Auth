@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Ez.Hress.Auth.Entities;
 
 /// <summary>
@@ -23,6 +25,10 @@ public class AuthenticationInfo
     {
         if (string.IsNullOrWhiteSpace(Key))
             throw new ArgumentNullException(nameof(Key));
+
+        // HS256 needs 256 bits. Checked here so a bad key fails before a one-use code is redeemed.
+        if (Encoding.UTF8.GetByteCount(Key) < 32)
+            throw new ArgumentException("Token key must be at least 32 bytes.", nameof(Key));
 
         if (string.IsNullOrWhiteSpace(Issuer))
             throw new ArgumentNullException(nameof(Issuer));

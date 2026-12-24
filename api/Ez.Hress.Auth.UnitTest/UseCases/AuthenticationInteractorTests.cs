@@ -26,7 +26,7 @@ public class AuthenticationInteractorTests
     [Fact]
     public async Task VerifyPassword_CorrectPassword_ReturnsUserIdAndSavesLogin()
     {
-        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync((220, PasswordHasher.Hash("password", Salt)));
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, PasswordHasher.Hash("password", Salt)));
 
         var userID = await _interactor.VerifyPasswordAsync("user", "password", Ip);
 
@@ -37,7 +37,7 @@ public class AuthenticationInteractorTests
     [Fact]
     public async Task VerifyPassword_WrongPassword_Throws()
     {
-        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync((220, PasswordHasher.Hash("password", Salt)));
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, PasswordHasher.Hash("password", Salt)));
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("user", "wrong", Ip));
         _dataAccess.Verify(x => x.SaveLoginInformation(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
@@ -46,14 +46,14 @@ public class AuthenticationInteractorTests
     [Fact]
     public async Task VerifyPassword_UnknownUser_Throws()
     {
-        _dataAccess.Setup(x => x.GetUserByUsername("nobody")).ReturnsAsync(((int, string?)?)null);
+        _dataAccess.Setup(x => x.GetUserByUsername("nobody")).ReturnsAsync((UserCredentials?)null);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("nobody", "password", Ip));
     }
 
     [Fact]
     public async Task VerifyPassword_UserWithoutPassword_Throws()
     {
-        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync((220, (string?)null));
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, null));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("user", "password", Ip));
     }
 
@@ -82,6 +82,7 @@ public class AuthenticationInteractorTests
     {
         _dataAccess.Setup(x => x.RedeemMagicCode("used")).ReturnsAsync(0);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.LoginWithMagicCodeAsync("used", Ip));
+        _dataAccess.Verify(x => x.SaveLoginInformation(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -96,6 +97,32 @@ public class AuthenticationInteractorTests
         var token = new JwtSecurityTokenHandler().ReadJwtToken(_interactor.CreateAccessToken(220));
         Assert.InRange(token.ValidTo, DateTime.UtcNow.AddDays(7).AddMinutes(-1), DateTime.UtcNow.AddDays(7).AddMinutes(1));
         Assert.Equal("220", token.Subject);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void CreateAccessToken_InvalidUser_Throws(int userID)
+    {
+        Assert.Throws<ArgumentException>(() => _interactor.CreateAccessToken(userID));
+    }
+
+    [Fact]
+    public void Constructor_ShortKey_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => new AuthenticationInteractor(new AuthenticationInfo("short", "issuer", "audience", Salt), _dataAccess.Object, Mock.Of<ILogger<AuthenticationInteractor>>()));
+    }
+
+    [Fact]
+    public async Task VerifyPassword_Failed_DoesNotLogUsername()
+    {
+        var log = new Mock<ILogger<AuthenticationInteractor>>();
+        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, log.Object);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => interactor.VerifyPasswordAsync("typed-by-mistake", "x", Ip));
+
+        var logged = Assert.Single(log.Invocations, i => i.Method.Name == nameof(ILogger.Log));
+        Assert.DoesNotContain("typed-by-mistake", logged.Arguments[2].ToString());
     }
 
     /// <summary>Validates exactly like Hress.Org's AuthenticationInteractor.DecryptToken, so its API keeps accepting our tokens.</summary>

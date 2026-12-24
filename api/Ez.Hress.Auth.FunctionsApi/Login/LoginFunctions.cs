@@ -1,4 +1,3 @@
-using Ez.Hress.Auth.Entities;
 using Ez.Hress.Auth.UseCases;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -10,15 +9,18 @@ namespace Ez.Hress.Auth.FunctionsApi.Login;
 
 public class LoginFunctions
 {
+    internal const string SessionCookieName = "__Host-hress-session";
     private const string _class = nameof(LoginFunctions);
     private readonly AuthenticationInteractor _authenticationInteractor;
     private readonly SessionInteractor _sessionInteractor;
+    private readonly PublicSite _publicSite;
     private readonly ILogger<LoginFunctions> _log;
 
-    public LoginFunctions(AuthenticationInteractor authenticationInteractor, SessionInteractor sessionInteractor, ILogger<LoginFunctions> log)
+    public LoginFunctions(AuthenticationInteractor authenticationInteractor, SessionInteractor sessionInteractor, PublicSite publicSite, ILogger<LoginFunctions> log)
     {
         _authenticationInteractor = authenticationInteractor;
         _sessionInteractor = sessionInteractor;
+        _publicSite = publicSite;
         _log = log;
     }
 
@@ -31,14 +33,15 @@ public class LoginFunctions
     public async Task<IActionResult> RunLogin([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "login")] HttpRequest req)
     {
         const string method = nameof(RunLogin);
+        DisableCaching(req);
 
-        if (!RequestUtil.IsSameOriginOrNoOrigin(req))
+        if (!RequestUtil.IsOwnSiteOrNonBrowser(req, _publicSite))
         {
             _log.LogWarning("[{Class}.{Method}] Cross-site login attempt from '{Origin}' refused.", _class, method, req.Headers.Origin.ToString());
             return new StatusCodeResult(StatusCodes.Status403Forbidden);
         }
 
-        if (!(req.ContentType ?? string.Empty).StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+        if (!req.HasJsonContentType())
             return new StatusCodeResult(StatusCodes.Status415UnsupportedMediaType);
 
         LoginBody? body;
@@ -46,7 +49,7 @@ public class LoginFunctions
         {
             body = await req.ReadFromJsonAsync<LoginBody>();
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return new BadRequestResult();
         }
@@ -56,7 +59,7 @@ public class LoginFunctions
             var userID = await _authenticationInteractor.VerifyPasswordAsync(body?.Username ?? string.Empty, body?.Password ?? string.Empty, RequestUtil.GetClientIp(req));
             var session = _sessionInteractor.CreateSession(userID);
 
-            req.HttpContext.Response.Cookies.Append(SessionInfo.CookieName, session, new CookieOptions
+            req.HttpContext.Response.Cookies.Append(SessionCookieName, session, new CookieOptions
             {
                 HttpOnly = true,
                 Secure = true,
@@ -92,6 +95,7 @@ public class LoginFunctions
     public async Task<IActionResult> RunAuthenticate([HttpTrigger(AuthorizationLevel.Anonymous, "post", "options", Route = "authenticate")] HttpRequest req)
     {
         const string method = nameof(RunAuthenticate);
+        DisableCaching(req);
 
         MagicCodeBody? body;
         try
@@ -123,5 +127,12 @@ public class LoginFunctions
             _log.LogError(ex, "[{Class}.{Method}] Unhandled error", _class, method);
             throw;
         }
+    }
+
+    /// <summary>Responses carry tokens or session cookies, so no browser or proxy may store them.</summary>
+    private static void DisableCaching(HttpRequest req)
+    {
+        req.HttpContext.Response.Headers.CacheControl = "no-store";
+        req.HttpContext.Response.Headers.Pragma = "no-cache";
     }
 }

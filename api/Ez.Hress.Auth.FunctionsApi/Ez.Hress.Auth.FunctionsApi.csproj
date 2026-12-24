@@ -22,6 +22,9 @@
     <ProjectReference Include="..\Ez.Hress.Auth\Ez.Hress.Auth.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Ez.Hress.Auth.UnitTest" />
+  </ItemGroup>
+  <ItemGroup>
     <None Update="host.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

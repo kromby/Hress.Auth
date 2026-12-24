@@ -1,4 +1,3 @@
-using Ez.Hress.Auth.Entities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Middleware;

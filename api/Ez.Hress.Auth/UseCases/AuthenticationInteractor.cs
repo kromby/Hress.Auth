@@ -38,14 +38,15 @@ public class AuthenticationInteractor
         var user = await _dataAccess.GetUserByUsername(username);
         var hashed = PasswordHasher.Hash(password, _authenticationInfo.Salt);
 
-        if (user == null || user.Value.UserID <= 0 || !PasswordHasher.Matches(hashed, user.Value.PasswordHash))
+        if (user == null || user.UserID <= 0 || !PasswordHasher.Matches(hashed, user.PasswordHash))
         {
-            _log.LogWarning("[{Class}.{Method}] User '{Username}' not authenticated.", _class, nameof(VerifyPasswordAsync), username);
+            // The typed username is not logged: people sometimes type their password in that field.
+            _log.LogWarning("[{Class}.{Method}] Login failed. Matched user: {UserID}", _class, nameof(VerifyPasswordAsync), user?.UserID);
             throw new UnauthorizedAccessException();
         }
 
-        await _dataAccess.SaveLoginInformation(user.Value.UserID, ipAddress);
-        return user.Value.UserID;
+        await _dataAccess.SaveLoginInformation(user.UserID, ipAddress);
+        return user.UserID;
     }
 
     /// <summary>Legacy: exchanges a one-use magic code (old site → SPA hand-over) for an access token.</summary>
@@ -68,6 +69,9 @@ public class AuthenticationInteractor
     /// <summary>Access token in the same format Hress.Org issued: HS256, sub = user id, 7 days.</summary>
     public string CreateAccessToken(int userID)
     {
+        if (userID <= 0)
+            throw new ArgumentException("UserID must be greater than 0", nameof(userID));
+
         var claims = new[] { new Claim(JwtRegisteredClaimNames.Sub, userID.ToString(System.Globalization.CultureInfo.InvariantCulture)) };
         var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_authenticationInfo.Key));
         var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256Signature);

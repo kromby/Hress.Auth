@@ -43,10 +43,11 @@ App settings on the Static Web App (Environment variables). Local: copy `api/Ez.
 | Setting | Purpose |
 |---|---|
 | `Ez.Hress.Auth.AllowedOrigins` | Comma-separated origins allowed to call the API from a browser, matched exactly |
+| `Ez.Hress.Auth.PublicOrigin` | The auth app's own address (e.g. `https://auth.example`). `POST /api/login` compares `Origin` with it when a browser doesn't send `Sec-Fetch-Site`. Update it when adding a custom domain |
 | `Ez.Hress.Auth.Storage.ConnectionString` | Table Storage for OAuth authorization codes |
 | `Ez.Hress.Database.ConnectionString` | Hress SQL database |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING` | Telemetry |
-| `Ez.Hress.Auth.{Key,Issuer,Audience}` | Token signing (#783). New key, so tokens from Hress.Org stop working at switch-over |
+| `Ez.Hress.Auth.{Key,Issuer,Audience}` | Token signing (#783). The key must be at least 32 bytes. New key, so tokens from Hress.Org stop working at switch-over |
 | `Ez.Hress.Auth.Salt` | Password hashing salt. **Must equal Hress.Org's current salt**, or existing passwords stop matching |
 | `Ez.Hress.Auth.SessionKey` | Signs the auth app's own login session cookie (`__Host-hress-session`). Separate from the token key |
 | `Ez.Hress.Auth.SessionDays` | Session lifetime in days (default 30) |

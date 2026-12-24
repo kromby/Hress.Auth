@@ -6,7 +6,6 @@ namespace Ez.Hress.Auth.Entities;
 /// </summary>
 public class SessionInfo
 {
-    public const string CookieName = "__Host-hress-session";
     public const string Audience = "hress-auth-session";
 
     public SessionInfo(string key, string issuer, TimeSpan lifetime)

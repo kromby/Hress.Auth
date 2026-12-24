@@ -1,6 +1,6 @@
-using Ez.Hress.Auth.Entities;
+using Ez.Hress.Auth.FunctionsApi;
 
-namespace Ez.Hress.Auth.UnitTest.Entities;
+namespace Ez.Hress.Auth.UnitTest.FunctionsApi;
 
 public class CorsPolicyTests
 {
