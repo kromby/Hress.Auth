@@ -28,6 +28,28 @@ public class SessionFunctionsTests
     }
 
     [Fact]
+    public void RunCheck_FromOtherSite_IsRefusedWithOrWithoutSession()
+    {
+        foreach (var session in new[] { _sessions.CreateSession(220), null })
+        {
+            var request = Request(session);
+            request.Headers["Sec-Fetch-Site"] = "cross-site";
+            Assert.Equal(403, Assert.IsType<StatusCodeResult>(_functions.RunCheck(request)).StatusCode);
+        }
+    }
+
+    [Fact]
+    public void Responses_AreNotStored()
+    {
+        foreach (var run in new Func<HttpRequest, IActionResult>[] { _functions.RunCheck, _functions.RunLogout })
+        {
+            var request = Request(null);
+            run(request);
+            Assert.Equal("no-store", request.HttpContext.Response.Headers.CacheControl.ToString());
+        }
+    }
+
+    [Fact]
     public void RunLogout_RemovesCookie()
     {
         var request = Request(_sessions.CreateSession(220));

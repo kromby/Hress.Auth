@@ -53,6 +53,14 @@ public class ClientSettingsTests
         Assert.Throws<ArgumentException>(() => ClientSettings.ParseRegistry($"[{Client()},{Client()}]"));
     }
 
+    [Fact]
+    public void ParseRegistry_WithoutOptionalAddresses_ReadsClient()
+    {
+        var client = ClientSettings.ParseRegistry("""[{"client_id":"app","name":"App","redirect_uris":["https://a.example/cb"]}]""").Find("app")!;
+        Assert.Empty(client.PostLogoutRedirectUris);
+        Assert.Empty(client.ReturnUris);
+    }
+
     [Theory]
     [InlineData("[null]")]
     [InlineData("""[{"client_id":"app","name":"App"}]""")]

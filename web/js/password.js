@@ -32,10 +32,10 @@ byId("form").addEventListener("submit", async (event) => {
     event.target.reset();
     show("form", false);
     show("done");
+    byId("done").focus();
     return;
   }
 
-  button.disabled = false;
   if (response?.status === 401) {
     // A wrong password has an error code in the body. Without one, the session has ended.
     const error = await response.json().catch(() => null);
@@ -43,10 +43,15 @@ byId("form").addEventListener("submit", async (event) => {
       goToLogin();
       return;
     }
+    button.disabled = false;
     message.textContent = "Núverandi lykilorð er ekki rétt.";
     byId("password").value = "";
     byId("password").focus();
-  } else if (response?.status === 400) {
+    return;
+  }
+
+  button.disabled = false;
+  if (response?.status === 400) {
     message.textContent = "Nýja lykilorðið þarf að vera að minnsta kosti 8 stafir og má ekki vera bara bil.";
   } else {
     message.textContent = "Ekki tókst að breyta lykilorðinu. Reyndu aftur eftir smástund.";

@@ -21,11 +21,18 @@ public class SessionFunctions
         _log = log;
     }
 
-    /// <summary>204 when the browser has a valid session, otherwise 401. Says nothing about who is logged in.</summary>
+    /// <summary>204 when the browser has a valid session, otherwise 401. Says nothing about who is logged in, and other sites get 403 either way.</summary>
     [Function("session")]
     public IActionResult RunCheck([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "session")] HttpRequest req)
     {
         RequestUtil.DisableCaching(req);
+
+        if (!RequestUtil.IsOwnSiteOrNonBrowser(req, _publicSite))
+        {
+            _log.LogWarning("[{Class}.{Method}] Cross-site attempt from '{Origin}' refused.", _class, nameof(RunCheck), req.Headers.Origin.ToString());
+            return new StatusCodeResult(StatusCodes.Status403Forbidden);
+        }
+
         return _sessionInteractor.GetUserID(req.Cookies[LoginFunctions.SessionCookieName]) == null ? new UnauthorizedResult() : new NoContentResult();
     }
 

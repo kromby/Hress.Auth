@@ -1,5 +1,6 @@
 import { byId, returnPath, send, show } from "./common.js";
 
+byId("status").textContent = "Skrái út…";
 const response = await send("POST", "/api/logout");
 if (response?.ok) {
   const back = returnPath("post_logout_redirect_uri");

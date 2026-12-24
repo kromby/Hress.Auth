@@ -2,7 +2,7 @@
 
 Authentication service for Hress.Org and other Hress apps: hosted login, OAuth 2.0 authorization code + PKCE, and token issuing. Moved out of [`kromby/Hress.Org`](https://github.com/kromby/Hress.Org) (see kromby/Hress.Org#780).
 
-> Status: password login, the legacy magic-code exchange (kromby/Hress.Org#783) the OAuth flow (kromby/Hress.Org#791) and the hosted pages (kromby/Hress.Org#790) are in. Hress.Org switches over in kromby/Hress.Org#786 and kromby/Hress.Org#787.
+> Status: password login, the legacy magic-code exchange (kromby/Hress.Org#783), the OAuth flow (kromby/Hress.Org#791) and the hosted pages (kromby/Hress.Org#790) are in. Hress.Org switches over in kromby/Hress.Org#786 and kromby/Hress.Org#787.
 
 ## API
 
@@ -51,7 +51,9 @@ An app's origin must also be in `Ez.Hress.Auth.AllowedOrigins`, or its browser c
 | `/password` | `client_id`, `return_uri` (optional) | Change password. Asks for login first when needed. Links back to the app |
 | `/logout` | `client_id`, `post_logout_redirect_uri` (optional) | Ends the session, then goes back to the app. Tokens the app already has stay valid until they expire |
 
-The pages use `GET /api/session` (204 or 401), `POST /api/logout`, and `GET /api/return`, which only sends people to addresses the app has registered. **Pages never follow an address from their own query, and show nothing from it.**
+`/logout` works without asking, so an app's log-out link takes one click. The trade-off: a link on another site can log someone out too. That is a nuisance, but exposes nothing.
+
+The pages use `GET /api/session` (204 or 401, 403 cross-site), `POST /api/logout` (403 cross-site), and `GET /api/return`, which only sends people to addresses the app has registered. **Pages never follow an address from their own query, and show nothing from it.**
 
 ## Layout
 

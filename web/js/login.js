@@ -19,7 +19,7 @@ const finish = () => {
 };
 
 const showForm = () => {
-  show("reason", query.get("next") === "password");
+  show("reason", !query.has("response_type") && query.get("next") === "password");
   show("form");
   byId("username").focus();
 };
@@ -37,7 +37,10 @@ byId("form").addEventListener("submit", async (event) => {
   });
 
   if (response?.ok) {
+    // The page may stay open: don't leave the password in the hidden form.
+    event.target.reset();
     finish();
+    byId("done").focus();
     return;
   }
 
@@ -47,7 +50,7 @@ byId("form").addEventListener("submit", async (event) => {
     byId("password").value = "";
     byId("password").focus();
   } else {
-    message.textContent = "Ekki tókst að skrá inn. Reyndu aftur eftir smástund.";
+    message.textContent = "Innskráning tókst ekki. Reyndu aftur eftir smástund.";
   }
 });
 

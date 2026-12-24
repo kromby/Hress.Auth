@@ -4,6 +4,13 @@ export const show = (id, visible = true) => {
   byId(id).hidden = !visible;
 };
 
+// The Back button can bring a page back exactly as it was left, showing a login that has since ended. Start over instead.
+addEventListener("pageshow", (event) => {
+  if (event.persisted) {
+    location.reload();
+  }
+});
+
 /** Sends JSON to our own API. Returns null when the server can't be reached. */
 export const send = async (method, path, body) => {
   try {
