@@ -1,28 +1,25 @@
 using Ez.Hress.Auth.Entities;
 using Microsoft.Extensions.Logging;
-using Microsoft.IdentityModel.Tokens;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
 
 namespace Ez.Hress.Auth.UseCases;
 
 public class AuthenticationInteractor
 {
     private const string _class = nameof(AuthenticationInteractor);
-    public static readonly TimeSpan TokenLifetime = TimeSpan.FromDays(7);
 
     private readonly AuthenticationInfo _authenticationInfo;
     private readonly IAuthenticationDataAccess _dataAccess;
+    private readonly ITokenIssuer _tokenIssuer;
     private readonly ILogger<AuthenticationInteractor> _log;
 
-    public AuthenticationInteractor(AuthenticationInfo authenticationInfo, IAuthenticationDataAccess dataAccess, ILogger<AuthenticationInteractor> log)
+    public AuthenticationInteractor(AuthenticationInfo authenticationInfo, IAuthenticationDataAccess dataAccess, ITokenIssuer tokenIssuer, ILogger<AuthenticationInteractor> log)
     {
         ArgumentNullException.ThrowIfNull(authenticationInfo);
         authenticationInfo.Validate();
 
         _authenticationInfo = authenticationInfo;
         _dataAccess = dataAccess;
+        _tokenIssuer = tokenIssuer;
         _log = log;
     }
 
@@ -63,26 +60,6 @@ public class AuthenticationInteractor
         }
 
         await _dataAccess.SaveLoginInformation(userID, ipAddress);
-        return CreateAccessToken(userID);
-    }
-
-    /// <summary>Access token in the same format Hress.Org issued: HS256, sub = user id, 7 days.</summary>
-    public string CreateAccessToken(int userID)
-    {
-        if (userID <= 0)
-            throw new ArgumentException("UserID must be greater than 0", nameof(userID));
-
-        var claims = new[] { new Claim(JwtRegisteredClaimNames.Sub, userID.ToString(System.Globalization.CultureInfo.InvariantCulture)) };
-        var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_authenticationInfo.Key));
-        var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256Signature);
-
-        var token = new JwtSecurityToken(
-            _authenticationInfo.Issuer,
-            _authenticationInfo.Audience,
-            claims,
-            expires: DateTime.UtcNow.Add(TokenLifetime),
-            signingCredentials: credentials);
-
-        return new JwtSecurityTokenHandler().WriteToken(token);
+        return _tokenIssuer.CreateAccessToken(userID).Value;
     }
 }

@@ -11,6 +11,7 @@
     "Ez.Hress.Auth.Salt": "",
     "Ez.Hress.Auth.SessionKey": "",
     "Ez.Hress.Auth.SessionDays": "30",
+    "Ez.Hress.Auth.Clients": "[{\"client_id\":\"hress-org\",\"name\":\"Hress.org\",\"redirect_uris\":[\"http://localhost:3000/login/callback\"],\"post_logout_redirect_uris\":[\"http://localhost:3000/\"]}]",
     "Ez.Hress.Auth.Storage.ConnectionString": "UseDevelopmentStorage=true",
     "Ez.Hress.Database.ConnectionString": ""
   },

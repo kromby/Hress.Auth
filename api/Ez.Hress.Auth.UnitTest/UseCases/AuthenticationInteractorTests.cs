@@ -1,11 +1,7 @@
 using Ez.Hress.Auth.Entities;
 using Ez.Hress.Auth.UseCases;
 using Microsoft.Extensions.Logging;
-using Microsoft.IdentityModel.Tokens;
 using Moq;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
 
 namespace Ez.Hress.Auth.UnitTest.UseCases;
 
@@ -16,11 +12,12 @@ public class AuthenticationInteractorTests
     private const string Ip = "127.0.0.1";
 
     private readonly Mock<IAuthenticationDataAccess> _dataAccess = new();
+    private readonly Mock<ITokenIssuer> _tokenIssuer = new();
     private readonly AuthenticationInteractor _interactor;
 
     public AuthenticationInteractorTests()
     {
-        _interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, Mock.Of<ILogger<AuthenticationInteractor>>());
+        _interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object, Mock.Of<ILogger<AuthenticationInteractor>>());
     }
 
     [Fact]
@@ -70,10 +67,11 @@ public class AuthenticationInteractorTests
     public async Task LoginWithMagicCode_ValidCode_ReturnsTokenForUser()
     {
         _dataAccess.Setup(x => x.RedeemMagicCode("code")).ReturnsAsync(220);
+        _tokenIssuer.Setup(x => x.CreateAccessToken(220)).Returns(new AccessToken("token-for-220", TimeSpan.FromDays(7)));
 
         var jwt = await _interactor.LoginWithMagicCodeAsync("code", Ip);
 
-        Assert.Equal("220", ValidateAsHressOrgDoes(jwt));
+        Assert.Equal("token-for-220", jwt);
         _dataAccess.Verify(x => x.SaveLoginInformation(220, Ip), Times.Once);
     }
 
@@ -92,51 +90,14 @@ public class AuthenticationInteractorTests
     }
 
     [Fact]
-    public void CreateAccessToken_ExpiresInSevenDays()
-    {
-        var token = new JwtSecurityTokenHandler().ReadJwtToken(_interactor.CreateAccessToken(220));
-        Assert.InRange(token.ValidTo, DateTime.UtcNow.AddDays(7).AddMinutes(-1), DateTime.UtcNow.AddDays(7).AddMinutes(1));
-        Assert.Equal("220", token.Subject);
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void CreateAccessToken_InvalidUser_Throws(int userID)
-    {
-        Assert.Throws<ArgumentException>(() => _interactor.CreateAccessToken(userID));
-    }
-
-    [Fact]
-    public void Constructor_ShortKey_Throws()
-    {
-        Assert.Throws<ArgumentException>(() => new AuthenticationInteractor(new AuthenticationInfo("short", "issuer", "audience", Salt), _dataAccess.Object, Mock.Of<ILogger<AuthenticationInteractor>>()));
-    }
-
-    [Fact]
     public async Task VerifyPassword_Failed_DoesNotLogUsername()
     {
         var log = new Mock<ILogger<AuthenticationInteractor>>();
-        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, log.Object);
+        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object, log.Object);
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => interactor.VerifyPasswordAsync("typed-by-mistake", "x", Ip));
 
         var logged = Assert.Single(log.Invocations, i => i.Method.Name == nameof(ILogger.Log));
         Assert.DoesNotContain("typed-by-mistake", logged.Arguments[2].ToString());
-    }
-
-    /// <summary>Validates exactly like Hress.Org's AuthenticationInteractor.DecryptToken, so its API keeps accepting our tokens.</summary>
-    private static string ValidateAsHressOrgDoes(string token)
-    {
-        var principal = new JwtSecurityTokenHandler().ValidateToken(token, new TokenValidationParameters
-        {
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Key)),
-            ValidateIssuer = true,
-            ValidIssuer = "issuer",
-            ValidateAudience = true,
-            ValidAudience = "audience",
-        }, out _);
-        return principal.Claims.First(c => c.Type == ClaimTypes.NameIdentifier).Value;
     }
 }

@@ -33,7 +33,7 @@ public class LoginFunctions
     public async Task<IActionResult> RunLogin([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "login")] HttpRequest req)
     {
         const string method = nameof(RunLogin);
-        DisableCaching(req);
+        RequestUtil.DisableCaching(req);
 
         if (!RequestUtil.IsOwnSiteOrNonBrowser(req, _publicSite))
         {
@@ -95,7 +95,7 @@ public class LoginFunctions
     public async Task<IActionResult> RunAuthenticate([HttpTrigger(AuthorizationLevel.Anonymous, "post", "options", Route = "authenticate")] HttpRequest req)
     {
         const string method = nameof(RunAuthenticate);
-        DisableCaching(req);
+        RequestUtil.DisableCaching(req);
 
         MagicCodeBody? body;
         try
@@ -127,12 +127,5 @@ public class LoginFunctions
             _log.LogError(ex, "[{Class}.{Method}] Unhandled error", _class, method);
             throw;
         }
-    }
-
-    /// <summary>Responses carry tokens or session cookies, so no browser or proxy may store them.</summary>
-    private static void DisableCaching(HttpRequest req)
-    {
-        req.HttpContext.Response.Headers.CacheControl = "no-store";
-        req.HttpContext.Response.Headers.Pragma = "no-cache";
     }
 }

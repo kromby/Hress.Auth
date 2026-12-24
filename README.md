@@ -2,23 +2,49 @@
 
 Authentication service for Hress.Org and other Hress apps: hosted login, OAuth 2.0 authorization code + PKCE, and token issuing. Moved out of [`kromby/Hress.Org`](https://github.com/kromby/Hress.Org) (see kromby/Hress.Org#780).
 
-> Status: password login and the legacy magic-code exchange are in (kromby/Hress.Org#783). The OAuth flow and hosted pages arrive in kromby/Hress.Org#784–#791.
+> Status: password login, the legacy magic-code exchange (kromby/Hress.Org#783) and the OAuth flow (kromby/Hress.Org#791) are in. The hosted login page arrives in kromby/Hress.Org#790.
 
 ## API
 
 | Endpoint | Caller | What it does |
 |---|---|---|
 | `GET /api/health` | anyone | Liveness |
+| `GET /api/authorize` | apps, by sending the browser there | OAuth 2.0 authorization endpoint, see below |
+| `POST /api/token` | apps | OAuth 2.0 token endpoint, see below |
 | `POST /api/login` `{ username, password }` (JSON) | the auth app's own login page only (same origin) | Checks the password and sets the `__Host-hress-session` cookie (HttpOnly, Secure, SameSite=Lax). Returns 204, **no token**. 401 on wrong credentials, 403 cross-site, 415 if not JSON |
 | `POST /api/authenticate` `{ code }` | Hress.Org SPA `/login/magic` (**legacy**) | Exchanges a one-use magic code from the old site for an access token. Not for new apps |
 
 Access tokens: HS256 JWT, `sub` = user id, 7 days, same format Hress.Org issued.
 
+### OAuth 2.0 authorization code + PKCE
+
+1. The app sends the browser to `/api/authorize` with `response_type=code`, `client_id`, `redirect_uri`, `state`, `code_challenge` and `code_challenge_method=S256`.
+   - Unknown `client_id` or unregistered `redirect_uri`: a 400 page, never a redirect.
+   - Another mistake: back to `redirect_uri` with `error` and `state`.
+   - Not logged in: on to `/login` with the same query. After login, the page sends the browser back to `/api/authorize` with it.
+   - Logged in: back to `redirect_uri` with `code` and `state`.
+2. The app checks `state`, then posts `grant_type=authorization_code`, `code`, `redirect_uri`, `client_id` and `code_verifier` to `/api/token` as `application/x-www-form-urlencoded`. It gets `{ access_token, token_type, expires_in }`, or 400 with `{ error }`.
+
+Codes last 60 seconds and work once. A failed attempt uses the code up too. Only their SHA-256 hash is stored, in the `AuthorizationCodes` table. There are no client secrets and no refresh tokens.
+
+`Ez.Hress.Auth.Clients` is a JSON array of apps. Redirect URIs are compared exactly, and must be https (or http on localhost):
+
+```json
+[{
+  "client_id": "hress-org",
+  "name": "Hress.org",
+  "redirect_uris": ["https://www.hress.org/login/callback"],
+  "post_logout_redirect_uris": ["https://www.hress.org/"]
+}]
+```
+
+An app's origin must also be in `Ez.Hress.Auth.AllowedOrigins`, or its browser code can't call `/api/token`.
+
 ## Layout
 
 ```
 api/
-├── Ez.Hress.Auth/                # Domain: Entities/, UseCases/, DataAccess/ (see ARCHITECTURE_RULES.md)
+├── Ez.Hress.Auth/                # Domain: Entities/, UseCases/, DataAccess/, Services/ (see ARCHITECTURE_RULES.md)
 ├── Ez.Hress.Auth.FunctionsApi/   # Azure Functions (.NET 10 isolated), served as the SWA managed API under /api
 └── Ez.Hress.Auth.UnitTest/       # xUnit + Moq
 web/                              # Hosted pages (login, change password, log out) + staticwebapp.config.json
@@ -51,7 +77,7 @@ App settings on the Static Web App (Environment variables). Local: copy `api/Ez.
 | `Ez.Hress.Auth.Salt` | Password hashing salt. **Must equal Hress.Org's current salt**, or existing passwords stop matching |
 | `Ez.Hress.Auth.SessionKey` | Signs the auth app's own login session cookie (`__Host-hress-session`). Separate from the token key |
 | `Ez.Hress.Auth.SessionDays` | Session lifetime in days (default 30) |
-| `Ez.Hress.Auth.Clients` | OAuth client registry (#791) |
+| `Ez.Hress.Auth.Clients` | OAuth client registry, a JSON array (see above) |
 
 Secrets never go in the repo.
 
