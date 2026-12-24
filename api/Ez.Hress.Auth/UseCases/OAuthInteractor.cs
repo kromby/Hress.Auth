@@ -57,6 +57,13 @@ public class OAuthInteractor
         return RedirectTo(request, "code", code);
     }
 
+    /// <summary>True when an app has registered the address as a place to send users back to after log out or change password.</summary>
+    public bool CanReturnTo(string? clientID, string? uri)
+    {
+        var client = _clients.Find(clientID);
+        return client != null && uri != null && (client.PostLogoutRedirectUris.Contains(uri) || client.ReturnUris.Contains(uri));
+    }
+
     /// <summary>Exchanges a one-use code for an access token, or throws <see cref="OAuthException"/>.</summary>
     public async Task<AccessToken> RedeemCodeAsync(TokenRequest request)
     {

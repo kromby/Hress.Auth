@@ -19,6 +19,9 @@ internal class ClientSettings
     [JsonPropertyName("post_logout_redirect_uris")]
     public string[]? PostLogoutRedirectUris { get; set; }
 
+    [JsonPropertyName("return_uris")]
+    public string[]? ReturnUris { get; set; }
+
     /// <summary>Reads the setting. An empty setting means no apps. An invalid one throws.</summary>
     public static OAuthClientRegistry ParseRegistry(string? json)
     {
@@ -30,6 +33,6 @@ internal class ClientSettings
         var clients = JsonSerializer.Deserialize<ClientSettings?[]>(json, options) ?? [];
         return new OAuthClientRegistry(clients.Select(c => c == null
             ? throw new ArgumentException("The OAuth client list has an empty entry.")
-            : new OAuthClient(c.ClientID ?? string.Empty, c.Name ?? string.Empty, c.RedirectUris ?? [], c.PostLogoutRedirectUris ?? [])));
+            : new OAuthClient(c.ClientID ?? string.Empty, c.Name ?? string.Empty, c.RedirectUris ?? [], c.PostLogoutRedirectUris ?? [], c.ReturnUris)));
     }
 }

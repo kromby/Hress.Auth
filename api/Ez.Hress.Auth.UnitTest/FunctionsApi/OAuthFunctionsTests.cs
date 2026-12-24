@@ -27,7 +27,7 @@ public class OAuthFunctionsTests
         issuer.Setup(x => x.CreateAccessToken(220)).Returns(new AccessToken("jwt", TimeSpan.FromDays(7)));
         _codes.Setup(x => x.TakeAuthorizationCode(It.IsAny<string>()))
             .ReturnsAsync(new AuthorizationCode("app", "https://a.example/cb", Challenge, 220, DateTimeOffset.UtcNow.AddMinutes(1)));
-        var registry = new OAuthClientRegistry([new OAuthClient("app", "App", ["https://a.example/cb"], [])]);
+        var registry = new OAuthClientRegistry([new OAuthClient("app", "App", ["https://a.example/cb"], ["https://a.example/"])]);
         _functions = new OAuthFunctions(
             new OAuthInteractor(registry, _codes.Object, issuer.Object, TimeProvider.System, Mock.Of<ILogger<OAuthInteractor>>()),
             _sessions, Mock.Of<ILogger<OAuthFunctions>>());
@@ -67,6 +67,24 @@ public class OAuthFunctionsTests
     {
         var result = Assert.IsType<ContentResult>(await _functions.RunAuthorize(Authorize(query, _sessions.CreateSession(220))));
         Assert.Equal(400, result.StatusCode);
+    }
+
+    [Fact]
+    public void RunReturn_RegisteredAddress_Redirects()
+    {
+        var result = _functions.RunReturn(Authorize("?client_id=app&return_uri=https%3A%2F%2Fa.example%2F", null));
+        Assert.Equal("https://a.example/", Assert.IsType<RedirectResult>(result).Url);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("?client_id=app&return_uri=https%3A%2F%2Fevil.example%2F")]
+    [InlineData("?client_id=app&return_uri=https%3A%2F%2Fa.example%2F&return_uri=https%3A%2F%2Fevil.example%2F")]
+    public void RunReturn_OtherAddress_ShowsErrorPageWithoutTheAddress(string query)
+    {
+        var result = Assert.IsType<ContentResult>(_functions.RunReturn(Authorize(query, null)));
+        Assert.Equal(400, result.StatusCode);
+        Assert.DoesNotContain("example", result.Content);
     }
 
     [Fact]

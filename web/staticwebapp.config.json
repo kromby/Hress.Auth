@@ -2,6 +2,11 @@
   "platform": {
     "apiRuntime": "dotnet-isolated:10.0"
   },
+  "routes": [
+    { "route": "/login", "rewrite": "/login.html" },
+    { "route": "/password", "rewrite": "/password.html" },
+    { "route": "/logout", "rewrite": "/logout.html" }
+  ],
   "navigationFallback": {
     "rewrite": "index.html",
     "exclude": ["/api/*", "/*.{css,js,png,svg,ico}"]
