@@ -32,6 +32,9 @@ public class ClientSettingsTests
     [InlineData("https://a.example/cb#x", false)]
     [InlineData("https://user@a.example/cb", false)]
     [InlineData("/cb", false)]
+    [InlineData(" https://a.example/cb", false)]
+    [InlineData("https://a.example/cb ", false)]
+    [InlineData("https://a.example/c b", false)]
     [InlineData("javascript:alert(1)", false)]
     [InlineData("", false)]
     public void ParseRegistry_ChecksRedirectUris(string uri, bool valid)
@@ -50,6 +53,7 @@ public class ClientSettingsTests
     }
 
     [Theory]
+    [InlineData("[null]")]
     [InlineData("""[{"client_id":"app","name":"App"}]""")]
     [InlineData("""[{"name":"App","redirect_uris":["https://a.example/cb"]}]""")]
     public void ParseRegistry_MissingValue_Throws(string json)

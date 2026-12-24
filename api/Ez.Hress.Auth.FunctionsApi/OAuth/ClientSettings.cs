@@ -27,8 +27,9 @@ internal class ClientSettings
 
         // Unknown names are refused so a typo in the setting is noticed.
         var options = new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
-        var clients = JsonSerializer.Deserialize<ClientSettings[]>(json, options) ?? [];
-        return new OAuthClientRegistry(clients.Select(c =>
-            new OAuthClient(c.ClientID ?? string.Empty, c.Name ?? string.Empty, c.RedirectUris ?? [], c.PostLogoutRedirectUris ?? [])));
+        var clients = JsonSerializer.Deserialize<ClientSettings?[]>(json, options) ?? [];
+        return new OAuthClientRegistry(clients.Select(c => c == null
+            ? throw new ArgumentException("The OAuth client list has an empty entry.")
+            : new OAuthClient(c.ClientID ?? string.Empty, c.Name ?? string.Empty, c.RedirectUris ?? [], c.PostLogoutRedirectUris ?? [])));
     }
 }

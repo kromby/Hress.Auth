@@ -32,7 +32,12 @@ public class OAuthFunctions
     public async Task<IActionResult> RunAuthorize([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "authorize")] HttpRequest req)
     {
         RequestUtil.DisableCaching(req);
-        req.HttpContext.Response.Headers["Referrer-Policy"] = "no-referrer";
+        // The globalHeaders in staticwebapp.config.json don't apply to API responses.
+        var headers = req.HttpContext.Response.Headers;
+        headers["Referrer-Policy"] = "no-referrer";
+        headers.XFrameOptions = "DENY";
+        headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'";
+        headers.XContentTypeOptions = "nosniff";
 
         var query = req.Query;
         var request = new AuthorizeRequest(
@@ -97,7 +102,7 @@ public class OAuthFunctions
         {
             return await req.ReadFormAsync();
         }
-        catch (InvalidDataException)
+        catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException)
         {
             throw new OAuthException(OAuthException.InvalidRequest, "Body can't be read.");
         }

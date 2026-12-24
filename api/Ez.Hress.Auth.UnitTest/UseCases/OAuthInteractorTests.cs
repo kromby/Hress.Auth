@@ -145,15 +145,19 @@ public class OAuthInteractorTests
     }
 
     [Fact]
-    public async Task Redeem_ByOtherClientWithSameRedirectUri_Fails()
+    public async Task Redeem_ByOtherClientWithSameRedirectUri_FailsAndUsesUpTheCode()
     {
-        await AssertRefused("invalid_grant", Redeem(await GetCode()) with { ClientID = "other" });
+        var code = await GetCode();
+        await AssertRefused("invalid_grant", Redeem(code) with { ClientID = "other" });
+        await AssertRefused("invalid_grant", Redeem(code));
     }
 
     [Fact]
-    public async Task Redeem_OtherRedirectUri_Fails()
+    public async Task Redeem_OtherRedirectUri_FailsAndUsesUpTheCode()
     {
-        await AssertRefused("invalid_grant", Redeem(await GetCode()) with { RedirectUri = "https://www.hress.org/cb?x=1" });
+        var code = await GetCode();
+        await AssertRefused("invalid_grant", Redeem(code) with { RedirectUri = "https://www.hress.org/cb?x=1" });
+        await AssertRefused("invalid_grant", Redeem(code));
     }
 
     [Fact]
@@ -168,6 +172,8 @@ public class OAuthInteractorTests
         await AssertRefused("invalid_request", valid with { ClientID = null });
         await AssertRefused("invalid_request", valid with { CodeVerifier = null });
         await AssertRefused("invalid_request", valid with { CodeVerifier = "short" });
+        await AssertRefused("invalid_request", valid with { CodeVerifier = new string('a', 129) });
+        await AssertRefused("invalid_request", valid with { CodeVerifier = Verifier + "+" });
         await AssertRefused("invalid_client", valid with { ClientID = "unknown" });
         await AssertRefused("invalid_grant", valid with { Code = "unknown" });
 

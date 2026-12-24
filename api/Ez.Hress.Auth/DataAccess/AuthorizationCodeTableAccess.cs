@@ -10,21 +10,31 @@ public class AuthorizationCodeTableAccess : IAuthorizationCodeDataAccess
 {
     private const string _class = nameof(AuthorizationCodeTableAccess);
     private readonly TableClient _tableClient;
+    private readonly EnsureCreatedOnce _ensureCreated;
     private readonly ILogger<AuthorizationCodeTableAccess> _log;
 
     public AuthorizationCodeTableAccess(BlobConnectionInfo connectionInfo, ILogger<AuthorizationCodeTableAccess> log)
+        : this(new TableClient(connectionInfo.ConnectionString, "AuthorizationCodes"), log)
     {
-        _tableClient = new TableClient(connectionInfo.ConnectionString, "AuthorizationCodes");
+    }
+
+    internal AuthorizationCodeTableAccess(TableClient tableClient, ILogger<AuthorizationCodeTableAccess> log)
+    {
+        _tableClient = tableClient;
+        _ensureCreated = new EnsureCreatedOnce(() => _tableClient.CreateIfNotExistsAsync());
         _log = log;
     }
 
     public async Task SaveAuthorizationCode(string codeHash, AuthorizationCode authorizationCode)
     {
+        await _ensureCreated.RunAsync();
         await _tableClient.AddEntityAsync(new AuthorizationCodeTableEntity(codeHash, authorizationCode));
     }
 
     public async Task<AuthorizationCode?> TakeAuthorizationCode(string codeHash)
     {
+        await _ensureCreated.RunAsync();
+
         var found = await _tableClient.GetEntityIfExistsAsync<AuthorizationCodeTableEntity>(AuthorizationCodeTableEntity.Partition, codeHash);
         if (!found.HasValue)
             return null;

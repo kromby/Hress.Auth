@@ -43,6 +43,9 @@ public class OAuthFunctionsTests
         Assert.False(result.Permanent);
         Assert.Equal("no-store", request.HttpContext.Response.Headers.CacheControl.ToString());
         Assert.Equal("no-referrer", request.HttpContext.Response.Headers["Referrer-Policy"].ToString());
+        Assert.Equal("DENY", request.HttpContext.Response.Headers.XFrameOptions.ToString());
+        Assert.Contains("frame-ancestors 'none'", request.HttpContext.Response.Headers.ContentSecurityPolicy.ToString());
+        Assert.Equal("nosniff", request.HttpContext.Response.Headers.XContentTypeOptions.ToString());
     }
 
     [Theory]
@@ -88,6 +91,8 @@ public class OAuthFunctionsTests
     [Theory]
     [InlineData("application/json")]
     [InlineData("application/x-www-form-urlencodedx")]
+    [InlineData("application/x-www-form-urlencoded; ;")]
+    [InlineData("application/x-www-form-urlencoded; charset=\"unterminated")]
     [InlineData(null)]
     public async Task RunToken_NotAForm_ReturnsInvalidRequest(string? contentType)
     {

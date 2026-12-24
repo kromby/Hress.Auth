@@ -25,7 +25,7 @@ Access tokens: HS256 JWT, `sub` = user id, 7 days, same format Hress.Org issued.
    - Logged in: back to `redirect_uri` with `code` and `state`.
 2. The app checks `state`, then posts `grant_type=authorization_code`, `code`, `redirect_uri`, `client_id` and `code_verifier` to `/api/token` as `application/x-www-form-urlencoded`. It gets `{ access_token, token_type, expires_in }`, or 400 with `{ error }`.
 
-Codes last 60 seconds and work once. A failed attempt uses the code up too. Only their SHA-256 hash is stored, in the `AuthorizationCodes` table. There are no client secrets and no refresh tokens.
+Codes last 60 seconds and work once. A failed attempt uses the code up too. Only their SHA-256 hash is stored, in the `AuthorizationCodes` table (created on first use). There are no client secrets and no refresh tokens.
 
 `Ez.Hress.Auth.Clients` is a JSON array of apps. Redirect URIs are compared exactly, and must be https (or http on localhost):
 

@@ -32,7 +32,7 @@ public class OAuthClient
         foreach (var uri in RedirectUris.Concat(PostLogoutRedirectUris))
         {
             if (!IsSafeRedirectUri(uri))
-                throw new ArgumentException($"OAuth client '{ClientID}' has an invalid redirect URI: '{uri}'. Use https (or http on localhost) and no fragment.");
+                throw new ArgumentException($"OAuth client '{ClientID}' has an invalid redirect URI: '{uri}'. Use https (or http on localhost) and no fragment or spaces.");
         }
     }
 
@@ -40,5 +40,7 @@ public class OAuthClient
         Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
         && !value.Contains('#')
+        // Uri accepts and trims these, but redirect URIs are compared exactly, so they would never match.
+        && !value.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))
         && string.IsNullOrEmpty(uri.UserInfo);
 }
