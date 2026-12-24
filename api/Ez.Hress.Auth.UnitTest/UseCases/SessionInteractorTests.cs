@@ -1,4 +1,5 @@
 using Ez.Hress.Auth.Entities;
+using Ez.Hress.Auth.Services;
 using Ez.Hress.Auth.UseCases;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
@@ -48,9 +49,8 @@ public class SessionInteractorTests
     public void GetUserID_AccessTokenWithSameKey_IsNotASession()
     {
         // An access token must never be accepted as a session, even if keys were (wrongly) shared.
-        var accessTokens = new AuthenticationInteractor(new AuthenticationInfo(SessionKey, "issuer", "audience", "salt"),
-            Mock.Of<IAuthenticationDataAccess>(), Mock.Of<ILogger<AuthenticationInteractor>>());
-        Assert.Null(Create().GetUserID(accessTokens.CreateAccessToken(220)));
+        var accessTokens = new JwtTokenIssuer(new AuthenticationInfo(SessionKey, "issuer", "audience", "salt"));
+        Assert.Null(Create().GetUserID(accessTokens.CreateAccessToken(220).Value));
     }
 
     [Theory]

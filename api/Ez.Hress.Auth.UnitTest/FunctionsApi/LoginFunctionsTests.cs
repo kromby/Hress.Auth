@@ -1,6 +1,7 @@
 using Ez.Hress.Auth.Entities;
 using Ez.Hress.Auth.FunctionsApi;
 using Ez.Hress.Auth.FunctionsApi.Login;
+using Ez.Hress.Auth.Services;
 using Ez.Hress.Auth.UseCases;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -24,7 +25,8 @@ public class LoginFunctionsTests
     {
         _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, PasswordHasher.Hash("password", "salt")));
         _dataAccess.Setup(x => x.RedeemMagicCode("code")).ReturnsAsync(220);
-        var authentication = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", "salt"), _dataAccess.Object, Mock.Of<ILogger<AuthenticationInteractor>>());
+        var info = new AuthenticationInfo(Key, "issuer", "audience", "salt");
+        var authentication = new AuthenticationInteractor(info, _dataAccess.Object, new JwtTokenIssuer(info), Mock.Of<ILogger<AuthenticationInteractor>>());
         _functions = new LoginFunctions(authentication, _sessions, new PublicSite("https://auth.example"), Mock.Of<ILogger<LoginFunctions>>());
     }
 

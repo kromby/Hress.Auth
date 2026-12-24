@@ -42,6 +42,13 @@ internal static class RequestUtil
         return string.IsNullOrEmpty(origin) || publicSite.IsOwnOrigin(origin);
     }
 
+    /// <summary>For responses with tokens, codes or session cookies: no browser or proxy may store them.</summary>
+    public static void DisableCaching(HttpRequest req)
+    {
+        req.HttpContext.Response.Headers.CacheControl = "no-store";
+        req.HttpContext.Response.Headers.Pragma = "no-cache";
+    }
+
     /// <summary>adm_User.LastLoggedInBy holds 15 characters, so a real IPv6 address doesn't fit and is stored as unknown.</summary>
     private static string ToIPv4String(IPAddress? address)
     {
