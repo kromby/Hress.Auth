@@ -42,6 +42,17 @@ internal static class RequestUtil
         return string.IsNullOrEmpty(origin) || publicSite.IsOwnOrigin(origin);
     }
 
+    /// <summary>
+    /// Access token from "X-Custom-Authorization: token {jwt}", as Hress.Org sends it, or null.
+    /// Static Web Apps keeps the standard Authorization header for itself.
+    /// </summary>
+    public static string? GetAccessToken(HttpRequest req)
+    {
+        const string scheme = "token ";
+        var header = req.Headers["X-Custom-Authorization"].ToString();
+        return header.StartsWith(scheme, StringComparison.OrdinalIgnoreCase) ? header[scheme.Length..].Trim() : null;
+    }
+
     /// <summary>For responses with tokens, codes or session cookies: no browser or proxy may store them.</summary>
     public static void DisableCaching(HttpRequest req)
     {

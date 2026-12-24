@@ -13,6 +13,8 @@ Authentication service for Hress.Org and other Hress apps: hosted login, OAuth 2
 | `POST /api/token` | apps | OAuth 2.0 token endpoint, see below |
 | `POST /api/login` `{ username, password }` (JSON) | the auth app's own login page only (same origin) | Checks the password and sets the `__Host-hress-session` cookie (HttpOnly, Secure, SameSite=Lax). Returns 204, **no token**. 401 on wrong credentials, 403 cross-site, 415 if not JSON |
 | `POST /api/authenticate` `{ code }` | Hress.Org SPA `/login/magic` (**legacy**) | Exchanges a one-use magic code from the old site for an access token. Not for new apps |
+| `POST /api/authenticate/magic` | Hress.Org SPA, `?legacy=true` links (**legacy**) | With `X-Custom-Authorization: token <access token>`: returns a magic code, valid for 60 seconds, that logs the user in on the old site. The old site does not mark codes as used, so there the code works until it expires. 401 without a valid token |
+| `PUT /api/password` `{ password, newPassword }` (JSON) | the auth app's own change-password page only (same origin) | Changes the logged-in user's password (session cookie). Returns 202. 400 if the new password is shorter than 8 characters, 401 with `{ "error": "wrong_password" }` on a wrong current password, 401 with no body when not logged in, 403 cross-site |
 
 Access tokens: HS256 JWT, `sub` = user id, 7 days, same format Hress.Org issued.
 

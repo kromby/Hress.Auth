@@ -1,4 +1,5 @@
 using Ez.Hress.Auth.Entities;
+using Ez.Hress.Auth.FunctionsApi;
 using Ez.Hress.Auth.FunctionsApi.OAuth;
 using Ez.Hress.Auth.UseCases;
 using Microsoft.AspNetCore.Http;
@@ -103,7 +104,7 @@ public class OAuthFunctionsTests
     private async Task AssertError(string expected, HttpRequest request)
     {
         var result = Assert.IsType<BadRequestObjectResult>(await _functions.RunToken(request));
-        Assert.Equal(new TokenErrorResponse(expected), result.Value);
+        Assert.Equal(new ErrorResponse(expected), result.Value);
     }
 
     private static HttpRequest Authorize(string query, string? session)

@@ -1,11 +1,16 @@
 using Ez.Hress.Auth.Entities;
 using Microsoft.Extensions.Logging;
+using System.Security.Cryptography;
 
 namespace Ez.Hress.Auth.UseCases;
 
 public class AuthenticationInteractor
 {
     private const string _class = nameof(AuthenticationInteractor);
+
+    /// <summary>Same minimum as Hress.Org's change-password page had.</summary>
+    public const int MinimumPasswordLength = 8;
+    public static readonly TimeSpan MagicCodeLifetime = TimeSpan.FromSeconds(60);
 
     private readonly AuthenticationInfo _authenticationInfo;
     private readonly IAuthenticationDataAccess _dataAccess;
@@ -61,5 +66,48 @@ public class AuthenticationInteractor
 
         await _dataAccess.SaveLoginInformation(userID, ipAddress);
         return _tokenIssuer.CreateAccessToken(userID).Value;
+    }
+
+    /// <summary>
+    /// Legacy: creates a magic code for the SPA → old site hand-over, valid for 60 seconds. The old site reads it from
+    /// the database and does not mark it as used, so it is not one-use there (unlike <see cref="LoginWithMagicCodeAsync"/>).
+    /// </summary>
+    public async Task<string> CreateMagicCodeAsync(int userID)
+    {
+        if (userID <= 0)
+            throw new ArgumentException("UserID must be greater than 0", nameof(userID));
+
+        var code = RandomNumberGenerator.GetHexString(32, lowercase: true);
+        await _dataAccess.SaveMagicCode(userID, code, MagicCodeLifetime);
+        return code;
+    }
+
+    /// <summary>Changes a password, or throws <see cref="UnauthorizedAccessException"/> when the current password is wrong.</summary>
+    public async Task ChangePasswordAsync(int userID, string password, string newPassword)
+    {
+        if (userID <= 0)
+            throw new ArgumentException("UserID must be greater than 0", nameof(userID));
+
+        if (string.IsNullOrWhiteSpace(password))
+            throw new ArgumentNullException(nameof(password));
+
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < MinimumPasswordLength)
+            throw new ArgumentException("New password is too short.", nameof(newPassword));
+
+        var user = await _dataAccess.GetUserByID(userID);
+        var currentHash = PasswordHasher.Hash(password, _authenticationInfo.Salt);
+        if (user == null || !PasswordHasher.Matches(currentHash, user.PasswordHash))
+        {
+            _log.LogWarning("[{Class}.{Method}] Wrong current password for user {UserID}.", _class, nameof(ChangePasswordAsync), userID);
+            throw new UnauthorizedAccessException();
+        }
+
+        if (!await _dataAccess.SavePassword(userID, currentHash, PasswordHasher.Hash(newPassword, _authenticationInfo.Salt)))
+        {
+            _log.LogWarning("[{Class}.{Method}] Password of user {UserID} was changed by a parallel request.", _class, nameof(ChangePasswordAsync), userID);
+            throw new UnauthorizedAccessException();
+        }
+
+        _log.LogInformation("[{Class}.{Method}] Password changed for user {UserID}.", _class, nameof(ChangePasswordAsync), userID);
     }
 }
