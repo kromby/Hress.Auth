@@ -1,0 +1,56 @@
+using Microsoft.AspNetCore.Http;
+using System.Net;
+
+namespace Ez.Hress.Auth.FunctionsApi;
+
+internal static class RequestUtil
+{
+    private const string UnknownIp = "0.0.0.0";
+
+    /// <summary>
+    /// Client IP as an IPv4 string, for the "last logged in from" field only. Behind Static Web Apps the
+    /// connection IP is the front end, so the first X-Forwarded-For entry is used when present.
+    /// That entry may be set by the caller: never use this value for access decisions or rate limiting.
+    /// </summary>
+    public static string GetClientIp(HttpRequest req)
+    {
+        var forwarded = req.Headers["X-Forwarded-For"].ToString();
+        if (!string.IsNullOrWhiteSpace(forwarded))
+        {
+            var first = forwarded.Split(',')[0].Trim();
+            if (IPAddress.TryParse(first, out var address))
+                return ToIPv4String(address);
+            if (IPEndPoint.TryParse(first, out var endPoint))
+                return ToIPv4String(endPoint.Address);
+        }
+
+        return ToIPv4String(req.HttpContext.Connection.RemoteIpAddress);
+    }
+
+    /// <summary>
+    /// True when the request comes from the auth app's own pages, or from a non-browser client.
+    /// Used to stop other sites from posting to endpoints that only the auth app's own pages should call.
+    /// Browsers set Sec-Fetch-Site themselves and pages can't change it. Origin is the fallback for old browsers.
+    /// </summary>
+    public static bool IsOwnSiteOrNonBrowser(HttpRequest req, PublicSite publicSite)
+    {
+        var fetchSite = req.Headers["Sec-Fetch-Site"].ToString();
+        if (!string.IsNullOrEmpty(fetchSite))
+            return fetchSite is "same-origin" or "none";
+
+        var origin = req.Headers.Origin.ToString();
+        return string.IsNullOrEmpty(origin) || publicSite.IsOwnOrigin(origin);
+    }
+
+    /// <summary>adm_User.LastLoggedInBy holds 15 characters, so a real IPv6 address doesn't fit and is stored as unknown.</summary>
+    private static string ToIPv4String(IPAddress? address)
+    {
+        if (address == null)
+            return UnknownIp;
+
+        if (address.IsIPv4MappedToIPv6)
+            return address.MapToIPv4().ToString();
+
+        return address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? address.ToString() : UnknownIp;
+    }
+}
