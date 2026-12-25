@@ -11,12 +11,23 @@ Authentication service for Hress.Org and other Hress apps: hosted login, OAuth 2
 | `GET /api/health` | anyone | Liveness |
 | `GET /api/authorize` | apps, by sending the browser there | OAuth 2.0 authorization endpoint, see below |
 | `POST /api/token` | apps | OAuth 2.0 token endpoint, see below |
-| `POST /api/login` `{ username, password }` (JSON) | the auth app's own login page only (same origin) | Checks the password and sets the `__Host-hress-session` cookie (HttpOnly, Secure, SameSite=Lax). Returns 204, **no token**. 401 on wrong credentials, 403 cross-site, 415 if not JSON |
+| `POST /api/login` `{ username, password }` (JSON) | the auth app's own login page only (same origin) | Checks the password and sets the `__Host-hress-session` cookie (HttpOnly, Secure, SameSite=Lax). Returns 204, **no token**. 401 on wrong credentials, 429 after too many, 403 cross-site, 415 if not JSON |
 | `POST /api/authenticate` `{ code }` | Hress.Org SPA `/login/magic` (**legacy**) | Exchanges a one-use magic code from the old site for an access token. Not for new apps |
 | `POST /api/authenticate/magic` | Hress.Org SPA, `?legacy=true` links (**legacy**) | With `X-Custom-Authorization: token <access token>`: returns a magic code, valid for 60 seconds, that logs the user in on the old site. The old site does not mark codes as used, so there the code works until it expires. 401 without a valid token |
-| `PUT /api/password` `{ password, newPassword }` (JSON) | the auth app's own change-password page only (same origin) | Changes the logged-in user's password (session cookie). Returns 202. 400 if the new password is shorter than 8 characters, 401 with `{ "error": "wrong_password" }` on a wrong current password, 401 with no body when not logged in, 403 cross-site |
+| `PUT /api/password` `{ password, newPassword }` (JSON) | the auth app's own change-password page only (same origin) | Changes the logged-in user's password (session cookie). Returns 202. 400 if the new password is shorter than 8 characters, 401 with `{ "error": "wrong_password" }` on a wrong current password, 401 with no body when not logged in, 429 after too many wrong passwords, 403 cross-site |
 
 Access tokens: HS256 JWT, `sub` = user id, 7 days, same format Hress.Org issued.
+
+### Limit on password guesses
+
+`POST /api/login` and `PUT /api/password` allow 5 attempts. After that each attempt starts a wait: 30 seconds, then double each time up to 15 minutes. During the wait the answer is 429 with `Retry-After`, even for the correct password. A correct password or a day without attempts starts the count over.
+
+- Each attempt is counted before the password is checked, so parallel guesses don't get around the limit.
+- Existing users are counted by user id, unknown usernames by the text typed. The answers are the same. The two endpoints have separate counts.
+- The count is in the `PasswordAttempts` table (created on first use), under a keyed hash. The text typed is never stored.
+- **If Table Storage is unavailable, no password is checked** and login fails. Without the count, guessing would be unlimited, and the OAuth flow needs the same storage anyway.
+- Not covered: trying one password on many usernames. A limit per IP address needs a header that callers can't set, and that hasn't been confirmed on Static Web Apps.
+- Someone who keeps guessing can keep a user from logging in while it lasts, but not end sessions that are already active.
 
 ### OAuth 2.0 authorization code + PKCE
 
@@ -72,7 +83,7 @@ One Azure Static Web App (Free plan) serves the pages and the managed Functions 
 | Resource | Name |
 |---|---|
 | Static Web App | `ez-stapp-hressauth` (ez-rg-hressorg, West Europe) |
-| Storage (OAuth codes, Table Storage) | `ezsthressauth` |
+| Storage (OAuth codes and password attempts, Table Storage) | `ezsthressauth` |
 | Application Insights | `ez-appi-hressauth` |
 
 Same SQL database as Hress.Org (`adm_User`, `adm_MagicCode`).
@@ -85,12 +96,12 @@ App settings on the Static Web App (Environment variables). Local: copy `api/Ez.
 |---|---|
 | `Ez.Hress.Auth.AllowedOrigins` | Comma-separated origins allowed to call the API from a browser, matched exactly |
 | `Ez.Hress.Auth.PublicOrigin` | The auth app's own address (e.g. `https://auth.example`). `POST /api/login` compares `Origin` with it when a browser doesn't send `Sec-Fetch-Site`. Update it when adding a custom domain |
-| `Ez.Hress.Auth.Storage.ConnectionString` | Table Storage for OAuth authorization codes |
+| `Ez.Hress.Auth.Storage.ConnectionString` | Table Storage for OAuth authorization codes and the password attempt count |
 | `Ez.Hress.Database.ConnectionString` | Hress SQL database |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING` | Telemetry |
 | `Ez.Hress.Auth.{Key,Issuer,Audience}` | Token signing (#783). The key must be at least 32 bytes. New key, so tokens from Hress.Org stop working at switch-over |
 | `Ez.Hress.Auth.Salt` | Password hashing salt. **Must equal Hress.Org's current salt**, or existing passwords stop matching |
-| `Ez.Hress.Auth.SessionKey` | Signs the auth app's own login session cookie (`__Host-hress-session`). Separate from the token key |
+| `Ez.Hress.Auth.SessionKey` | Signs the auth app's own login session cookie (`__Host-hress-session`), and the key for the password attempt count is derived from it. Separate from the token key |
 | `Ez.Hress.Auth.SessionDays` | Session lifetime in days (default 30) |
 | `Ez.Hress.Auth.Clients` | OAuth client registry, a JSON array (see above) |
 

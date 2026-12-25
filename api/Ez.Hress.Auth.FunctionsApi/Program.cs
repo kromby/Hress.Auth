@@ -50,6 +50,8 @@ var host = new HostBuilder()
         services.AddSingleton<IAuthenticationDataAccess, AuthenticationSqlAccess>();
         services.AddSingleton<ITokenIssuer, JwtTokenIssuer>();
         services.AddSingleton<ITokenValidator, JwtTokenValidator>();
+        services.AddSingleton<IPasswordAttemptsDataAccess, PasswordAttemptsTableAccess>();
+        services.AddSingleton<PasswordAttemptsInteractor>();
         services.AddSingleton<AuthenticationInteractor>();
         services.AddSingleton<SessionInteractor>();
 

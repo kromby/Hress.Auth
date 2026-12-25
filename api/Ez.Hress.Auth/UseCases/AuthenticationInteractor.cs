@@ -15,9 +15,10 @@ public class AuthenticationInteractor
     private readonly AuthenticationInfo _authenticationInfo;
     private readonly IAuthenticationDataAccess _dataAccess;
     private readonly ITokenIssuer _tokenIssuer;
+    private readonly PasswordAttemptsInteractor _passwordAttempts;
     private readonly ILogger<AuthenticationInteractor> _log;
 
-    public AuthenticationInteractor(AuthenticationInfo authenticationInfo, IAuthenticationDataAccess dataAccess, ITokenIssuer tokenIssuer, ILogger<AuthenticationInteractor> log)
+    public AuthenticationInteractor(AuthenticationInfo authenticationInfo, IAuthenticationDataAccess dataAccess, ITokenIssuer tokenIssuer, PasswordAttemptsInteractor passwordAttempts, ILogger<AuthenticationInteractor> log)
     {
         ArgumentNullException.ThrowIfNull(authenticationInfo);
         authenticationInfo.Validate();
@@ -25,10 +26,14 @@ public class AuthenticationInteractor
         _authenticationInfo = authenticationInfo;
         _dataAccess = dataAccess;
         _tokenIssuer = tokenIssuer;
+        _passwordAttempts = passwordAttempts;
         _log = log;
     }
 
-    /// <summary>Checks username and password. Returns the user id, or throws <see cref="UnauthorizedAccessException"/>.</summary>
+    /// <summary>
+    /// Checks username and password. Returns the user id, or throws <see cref="UnauthorizedAccessException"/>.
+    /// After too many attempts it throws <see cref="TooManyAttemptsException"/>, whether or not the password is correct.
+    /// </summary>
     public async Task<int> VerifyPasswordAsync(string username, string password, string ipAddress)
     {
         if (string.IsNullOrWhiteSpace(username))
@@ -38,6 +43,7 @@ public class AuthenticationInteractor
             throw new ArgumentNullException(nameof(password));
 
         var user = await _dataAccess.GetUserByUsername(username);
+        var attemptsKey = await _passwordAttempts.CountLoginAsync(user?.UserID, username);
         var hashed = PasswordHasher.Hash(password, _authenticationInfo.Salt);
 
         if (user == null || user.UserID <= 0 || !PasswordHasher.Matches(hashed, user.PasswordHash))
@@ -47,6 +53,7 @@ public class AuthenticationInteractor
             throw new UnauthorizedAccessException();
         }
 
+        await _passwordAttempts.ResetAsync(attemptsKey);
         await _dataAccess.SaveLoginInformation(user.UserID, ipAddress);
         return user.UserID;
     }
@@ -82,7 +89,10 @@ public class AuthenticationInteractor
         return code;
     }
 
-    /// <summary>Changes a password, or throws <see cref="UnauthorizedAccessException"/> when the current password is wrong.</summary>
+    /// <summary>
+    /// Changes a password, or throws <see cref="UnauthorizedAccessException"/> when the current password is wrong,
+    /// and <see cref="TooManyAttemptsException"/> after too many attempts.
+    /// </summary>
     public async Task ChangePasswordAsync(int userID, string password, string newPassword)
     {
         if (userID <= 0)
@@ -94,6 +104,7 @@ public class AuthenticationInteractor
         if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < MinimumPasswordLength)
             throw new ArgumentException("New password is too short.", nameof(newPassword));
 
+        var attemptsKey = await _passwordAttempts.CountChangeAsync(userID);
         var user = await _dataAccess.GetUserByID(userID);
         var currentHash = PasswordHasher.Hash(password, _authenticationInfo.Salt);
         if (user == null || !PasswordHasher.Matches(currentHash, user.PasswordHash))
@@ -101,6 +112,8 @@ public class AuthenticationInteractor
             _log.LogWarning("[{Class}.{Method}] Wrong current password for user {UserID}.", _class, nameof(ChangePasswordAsync), userID);
             throw new UnauthorizedAccessException();
         }
+
+        await _passwordAttempts.ResetAsync(attemptsKey);
 
         if (!await _dataAccess.SavePassword(userID, currentHash, PasswordHasher.Hash(newPassword, _authenticationInfo.Salt)))
         {

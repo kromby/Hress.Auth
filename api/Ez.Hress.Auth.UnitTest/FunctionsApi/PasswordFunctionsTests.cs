@@ -29,7 +29,7 @@ public class PasswordFunctionsTests
         _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, OldHash));
         _dataAccess.Setup(x => x.SavePassword(220, OldHash, NewHash)).ReturnsAsync(true);
         var interactor = new AuthenticationInteractor(Info,
-            _dataAccess.Object, Mock.Of<ITokenIssuer>(), Mock.Of<ILogger<AuthenticationInteractor>>());
+            _dataAccess.Object, Mock.Of<ITokenIssuer>(), InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
         _functions = new PasswordFunctions(interactor, _sessions, new PublicSite("https://auth.example"), Mock.Of<ILogger<PasswordFunctions>>());
     }
 
@@ -49,6 +49,18 @@ public class PasswordFunctionsTests
     {
         var result = await _functions.RunChange(Request("""{"password":"wrong","newPassword":"new password"}"""));
         Assert.Equal(new ErrorResponse("wrong_password"), Assert.IsType<UnauthorizedObjectResult>(result).Value);
+        AssertNotSaved();
+    }
+
+    [Fact]
+    public async Task RunChange_TooManyWrong_Returns429()
+    {
+        for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
+            AssertStatus(401, await _functions.RunChange(Request("""{"password":"wrong","newPassword":"new password"}""")));
+
+        var request = Request(ValidBody);
+        AssertStatus(429, await _functions.RunChange(request));
+        Assert.InRange(int.Parse(request.HttpContext.Response.Headers.RetryAfter.ToString()), 1, 30);
         AssertNotSaved();
     }
 

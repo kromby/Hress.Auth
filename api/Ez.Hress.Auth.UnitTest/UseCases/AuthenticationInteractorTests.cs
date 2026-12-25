@@ -17,7 +17,7 @@ public class AuthenticationInteractorTests
 
     public AuthenticationInteractorTests()
     {
-        _interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object, Mock.Of<ILogger<AuthenticationInteractor>>());
+        _interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
     }
 
     [Fact]
@@ -68,6 +68,64 @@ public class AuthenticationInteractorTests
     }
 
     [Theory]
+    [InlineData("user")]
+    [InlineData("nobody")]
+    public async Task VerifyPassword_TooManyWrong_RefusesEvenCorrectPassword(string username)
+    {
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, PasswordHasher.Hash("password", Salt)));
+
+        for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync(username, "wrong", Ip));
+
+        await Assert.ThrowsAsync<TooManyAttemptsException>(() => _interactor.VerifyPasswordAsync(username, "password", Ip));
+        _dataAccess.Verify(x => x.SaveLoginInformation(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task VerifyPassword_CorrectPassword_StartsCountOver()
+    {
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, PasswordHasher.Hash("password", Salt)));
+
+        for (var round = 0; round < 2; round++)
+        {
+            for (var i = 1; i < PasswordAttemptsInteractor.FreeAttempts; i++)
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("user", "wrong", Ip));
+            Assert.Equal(220, await _interactor.VerifyPasswordAsync("user", "password", Ip));
+        }
+    }
+
+    [Fact]
+    public async Task PasswordChecks_AttemptsCannotBeCounted_AreRefused()
+    {
+        // Deliberate: without the count, guessing would be unlimited.
+        var hash = PasswordHasher.Hash("password", Salt);
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, hash));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, hash));
+        var broken = new Mock<IPasswordAttemptsDataAccess>();
+        broken.Setup(x => x.GetPasswordAttempts(It.IsAny<string>())).ThrowsAsync(new InvalidOperationException("storage is down"));
+        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object,
+            InMemoryPasswordAttempts.Interactor(broken.Object), Mock.Of<ILogger<AuthenticationInteractor>>());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => interactor.VerifyPasswordAsync("user", "password", Ip));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => interactor.ChangePasswordAsync(220, "password", "new password"));
+        _dataAccess.Verify(x => x.SavePassword(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ChangePassword_TooManyWrong_IsRefusedButLoginStillWorks()
+    {
+        var hash = PasswordHasher.Hash("old password", Salt);
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, hash));
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, hash));
+
+        for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.ChangePasswordAsync(220, "wrong", "new password"));
+
+        await Assert.ThrowsAsync<TooManyAttemptsException>(() => _interactor.ChangePasswordAsync(220, "old password", "new password"));
+        Assert.Equal(220, await _interactor.VerifyPasswordAsync("user", "old password", Ip));
+    }
+
+    [Theory]
     [InlineData("", "password")]
     [InlineData("user", "")]
     [InlineData(" ", " ")]
@@ -106,7 +164,7 @@ public class AuthenticationInteractorTests
     public async Task VerifyPassword_Failed_DoesNotLogUsername()
     {
         var log = new Mock<ILogger<AuthenticationInteractor>>();
-        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object, log.Object);
+        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), log.Object);
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => interactor.VerifyPasswordAsync("typed-by-mistake", "x", Ip));
 
