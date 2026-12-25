@@ -17,7 +17,21 @@ public class AuthenticationInteractorTests
 
     public AuthenticationInteractorTests()
     {
-        _interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
+        _interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
+    }
+
+    [Fact]
+    public async Task ChangePassword_CancelsPasswordLink()
+    {
+        var hash = PasswordHasher.Hash("password", Salt);
+        var links = new Mock<IPasswordResetDataAccess>();
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
+        _dataAccess.Setup(x => x.SavePassword(220, hash, It.IsAny<string>())).ReturnsAsync(true);
+        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, links.Object, _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
+
+        await interactor.ChangePasswordAsync(220, "password", "new password");
+
+        links.Verify(x => x.DeleteResetCode(220), Times.Once);
     }
 
     [Fact]
@@ -118,7 +132,7 @@ public class AuthenticationInteractorTests
             var dataAccess = new Mock<IAuthenticationDataAccess>();
             if (exists)
                 dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
-            var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), dataAccess.Object, _tokenIssuer.Object,
+            var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), _tokenIssuer.Object,
                 InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
 
             for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
@@ -165,7 +179,7 @@ public class AuthenticationInteractorTests
         _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
         var broken = new Mock<IPasswordAttemptsDataAccess>();
         broken.Setup(x => x.GetPasswordAttempts(It.IsAny<string>())).ThrowsAsync(new InvalidOperationException("storage is down"));
-        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object,
+        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), _tokenIssuer.Object,
             InMemoryPasswordAttempts.Interactor(broken.Object), Mock.Of<ILogger<AuthenticationInteractor>>());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => interactor.VerifyPasswordAsync("user", "password", Ip));
@@ -226,7 +240,7 @@ public class AuthenticationInteractorTests
     public async Task VerifyPassword_Failed_DoesNotLogUsername()
     {
         var log = new Mock<ILogger<AuthenticationInteractor>>();
-        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), log.Object);
+        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), log.Object);
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => interactor.VerifyPasswordAsync("typed-by-mistake", "x", Ip));
 

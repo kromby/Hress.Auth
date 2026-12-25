@@ -9,6 +9,9 @@ const next = query.has("response_type")
     ? `/password${location.search}`
     : null;
 
+// The query comes along, so the user can come back and finish logging in to the app.
+byId("forgot").href = `/forgot${location.search}`;
+
 const finish = () => {
   if (next) {
     location.replace(next);

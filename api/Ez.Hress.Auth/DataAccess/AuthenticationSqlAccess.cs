@@ -8,6 +8,7 @@ namespace Ez.Hress.Auth.DataAccess;
 public class AuthenticationSqlAccess : IAuthenticationDataAccess
 {
     private const string _class = nameof(AuthenticationSqlAccess);
+    private const int EmailType = 82;
     private readonly string _connectionString;
     private readonly ILogger<AuthenticationSqlAccess> _log;
 
@@ -102,6 +103,57 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
         command.Parameters.AddWithValue("@newHash", newHash);
 
         return await command.ExecuteNonQueryAsync() > 0;
+    }
+
+    public async Task ResetPassword(int userID, string newHash)
+    {
+        const string sql = "UPDATE adm_User SET ApiPassword = @newHash WHERE Id = @userID AND Deleted IS NULL";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@userID", userID);
+        command.Parameters.AddWithValue("@newHash", newHash);
+
+        if (await command.ExecuteNonQueryAsync() == 0)
+            throw new InvalidOperationException("The new password was not saved.");
+    }
+
+    public Task<IReadOnlyList<PasswordResetRecipient>> GetPasswordResetRecipients(string usernameOrEmail) =>
+        // By user id, so a user found by one address is returned with all of them.
+        GetRecipients(@"u.Id IN (SELECT Id FROM adm_User WHERE Username = @value
+                            UNION SELECT UserId FROM upf_Communication WHERE TypeId = @emailType AND Deleted IS NULL AND CommunicationValue = @value)", usernameOrEmail);
+
+    public async Task<PasswordResetRecipient?> GetPasswordResetRecipient(int userID) =>
+        (await GetRecipients("u.Id = @value", userID)).FirstOrDefault();
+
+    /// <param name="condition">Fixed SQL from this class, never input.</param>
+    private async Task<IReadOnlyList<PasswordResetRecipient>> GetRecipients(string condition, object value)
+    {
+        // Email addresses are kept by the old site, with type COM_EMAIL.
+        var sql = $@"SELECT u.Id, u.Username, c.CommunicationValue
+                    FROM    adm_User u
+                    JOIN    upf_Communication c ON c.UserId = u.Id
+                    WHERE   {condition}
+                        AND c.TypeId = @emailType
+                        AND c.Deleted IS NULL
+                        AND c.CommunicationValue LIKE '%_@_%'
+                        AND u.Deleted IS NULL
+                        AND ISNULL(u.IsLocked, 0) = 0
+                    ORDER BY ISNULL(c.Updated, c.Inserted) DESC, c.Id DESC";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@value", value);
+        command.Parameters.AddWithValue("@emailType", EmailType);
+
+        var recipients = new List<PasswordResetRecipient>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            recipients.Add(new PasswordResetRecipient(reader.GetInt32(0), reader.GetString(1), reader.GetString(2).Trim()));
+
+        return recipients;
     }
 
     public async Task SaveMagicCode(int userID, string code, TimeSpan lifetime)

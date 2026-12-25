@@ -14,17 +14,19 @@ public class AuthenticationInteractor
 
     private readonly AuthenticationInfo _authenticationInfo;
     private readonly IAuthenticationDataAccess _dataAccess;
+    private readonly IPasswordResetDataAccess _resetDataAccess;
     private readonly ITokenIssuer _tokenIssuer;
     private readonly PasswordAttemptsInteractor _passwordAttempts;
     private readonly ILogger<AuthenticationInteractor> _log;
 
-    public AuthenticationInteractor(AuthenticationInfo authenticationInfo, IAuthenticationDataAccess dataAccess, ITokenIssuer tokenIssuer, PasswordAttemptsInteractor passwordAttempts, ILogger<AuthenticationInteractor> log)
+    public AuthenticationInteractor(AuthenticationInfo authenticationInfo, IAuthenticationDataAccess dataAccess, IPasswordResetDataAccess resetDataAccess, ITokenIssuer tokenIssuer, PasswordAttemptsInteractor passwordAttempts, ILogger<AuthenticationInteractor> log)
     {
         ArgumentNullException.ThrowIfNull(authenticationInfo);
         authenticationInfo.Validate();
 
         _authenticationInfo = authenticationInfo;
         _dataAccess = dataAccess;
+        _resetDataAccess = resetDataAccess;
         _tokenIssuer = tokenIssuer;
         _passwordAttempts = passwordAttempts;
         _log = log;
@@ -105,8 +107,7 @@ public class AuthenticationInteractor
         if (string.IsNullOrWhiteSpace(password))
             throw new ArgumentNullException(nameof(password));
 
-        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < MinimumPasswordLength)
-            throw new ArgumentException("New password is too short.", nameof(newPassword));
+        CheckNewPassword(newPassword);
 
         var attemptsKey = await _passwordAttempts.CountChangeAsync(userID);
         var user = await _dataAccess.GetUserByID(userID);
@@ -118,6 +119,8 @@ public class AuthenticationInteractor
         }
 
         await _passwordAttempts.ResetAsync(attemptsKey);
+        // An unused password link must not work after this. Before saving, so an error here doesn't hide that the password was changed.
+        await _resetDataAccess.DeleteResetCode(userID);
 
         if (!await _dataAccess.SavePassword(userID, currentHash, PasswordHasher.Hash(newPassword, _authenticationInfo.Salt)))
         {
@@ -126,5 +129,12 @@ public class AuthenticationInteractor
         }
 
         _log.LogInformation("[{Class}.{Method}] Password changed for user {UserID}.", _class, nameof(ChangePasswordAsync), userID);
+    }
+
+    /// <summary>The rule for all new passwords. Older, shorter ones still work for logging in.</summary>
+    internal static void CheckNewPassword(string? newPassword)
+    {
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < MinimumPasswordLength)
+            throw new ArgumentException("New password is too short.", nameof(newPassword));
     }
 }

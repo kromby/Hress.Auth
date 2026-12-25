@@ -26,7 +26,7 @@ public class LoginFunctionsTests
         _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", "salt")));
         _dataAccess.Setup(x => x.RedeemMagicCode("code")).ReturnsAsync(220);
         var info = new AuthenticationInfo(Key, "issuer", "audience", "salt");
-        var authentication = new AuthenticationInteractor(info, _dataAccess.Object, new JwtTokenIssuer(info), InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
+        var authentication = new AuthenticationInteractor(info, _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), new JwtTokenIssuer(info), InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
         _functions = new LoginFunctions(authentication, _sessions, new PublicSite("https://auth.example"), Mock.Of<ILogger<LoginFunctions>>());
     }
 

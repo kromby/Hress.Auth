@@ -5,6 +5,8 @@
   "routes": [
     { "route": "/login", "rewrite": "/login.html", "headers": { "cache-control": "no-store" } },
     { "route": "/password", "rewrite": "/password.html", "headers": { "cache-control": "no-store" } },
+    { "route": "/forgot", "rewrite": "/forgot.html", "headers": { "cache-control": "no-store" } },
+    { "route": "/reset", "rewrite": "/reset.html", "headers": { "cache-control": "no-store" } },
     { "route": "/logout", "rewrite": "/logout.html", "headers": { "cache-control": "no-store" } }
   ],
   "trailingSlash": "never",
