@@ -2,13 +2,14 @@ using Azure;
 using Azure.Data.Tables;
 using Ez.Hress.Auth.DataAccess;
 using Ez.Hress.Auth.Entities;
+using Microsoft.Extensions.Logging;
 using Moq;
 
 namespace Ez.Hress.Auth.UnitTest.DataAccess;
 
 public class PasswordAttemptsTableAccessTests
 {
-    private static readonly PasswordAttempts New = new(1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null);
+    private static readonly PasswordAttempts New = new(1, DateTimeOffset.UnixEpoch, null, null);
     private static readonly PasswordAttempts Existing = New with { Version = "tag" };
 
     private readonly Mock<TableClient> _table = new();
@@ -16,7 +17,7 @@ public class PasswordAttemptsTableAccessTests
 
     public PasswordAttemptsTableAccessTests()
     {
-        _dataAccess = new PasswordAttemptsTableAccess(_table.Object);
+        _dataAccess = new PasswordAttemptsTableAccess(_table.Object, Mock.Of<ILogger<PasswordAttemptsTableAccess>>());
     }
 
     [Fact]
@@ -44,18 +45,66 @@ public class PasswordAttemptsTableAccessTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Save_StorageFails_Throws(bool isNew)
+    [InlineData(true, 500)]
+    [InlineData(true, 404)]
+    [InlineData(true, 412)]
+    [InlineData(false, 500)]
+    [InlineData(false, 409)]
+    public async Task Save_OtherFailure_Throws(bool isNew, int status)
     {
-        SetupFailure(500);
+        SetupFailure(status);
         await Assert.ThrowsAsync<RequestFailedException>(() => _dataAccess.SavePasswordAttempts("key", isNew ? New : Existing));
     }
+
+    [Fact]
+    public async Task Get_ReturnsRowWithItsVersion()
+    {
+        foreach (var blockedUntil in new DateTimeOffset?[] { null, DateTimeOffset.UnixEpoch.AddMinutes(1) })
+        {
+            var expected = Existing with { BlockedUntil = blockedUntil };
+            SetupGet(Response.FromValue(new PasswordAttemptsTableEntity("key", expected) { ETag = new ETag("tag") }, Mock.Of<Response>()));
+            Assert.Equal(expected, await _dataAccess.GetPasswordAttempts("key"));
+        }
+    }
+
+    [Fact]
+    public async Task Get_NoRow_ReturnsNull()
+    {
+        SetupGet(new NotFound());
+        Assert.Null(await _dataAccess.GetPasswordAttempts("key"));
+    }
+
+    [Fact]
+    public async Task Delete_RemovesAnyVersion()
+    {
+        await _dataAccess.DeletePasswordAttempts("key");
+        _table.Verify(x => x.DeleteEntityAsync("key", PasswordAttemptsTableEntity.Row, ETag.All, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Table_IsCreatedOnce()
+    {
+        SetupGet(new NotFound());
+        await _dataAccess.GetPasswordAttempts("key");
+        await _dataAccess.SavePasswordAttempts("key", New);
+        await _dataAccess.DeletePasswordAttempts("key");
+        _table.Verify(x => x.CreateIfNotExistsAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private void SetupGet(NullableResponse<PasswordAttemptsTableEntity> response) =>
+        _table.Setup(x => x.GetEntityIfExistsAsync<PasswordAttemptsTableEntity>("key", PasswordAttemptsTableEntity.Row, null, It.IsAny<CancellationToken>())).ReturnsAsync(response);
 
     private void SetupFailure(int status)
     {
         var failure = new RequestFailedException(status, "refused");
         _table.Setup(x => x.AddEntityAsync(It.IsAny<PasswordAttemptsTableEntity>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
         _table.Setup(x => x.UpdateEntityAsync(It.IsAny<PasswordAttemptsTableEntity>(), It.IsAny<ETag>(), It.IsAny<TableUpdateMode>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+    }
+
+    private sealed class NotFound : NullableResponse<PasswordAttemptsTableEntity>
+    {
+        public override bool HasValue => false;
+        public override PasswordAttemptsTableEntity Value => throw new InvalidOperationException();
+        public override Response GetRawResponse() => Mock.Of<Response>();
     }
 }

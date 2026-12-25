@@ -27,7 +27,7 @@ internal class PasswordAttemptsTableEntity : ITableEntity
 
     public int Count { get; set; }
     public DateTimeOffset LastAttempt { get; set; }
-    public DateTimeOffset BlockedUntil { get; set; }
+    public DateTimeOffset? BlockedUntil { get; set; }
 
     public PasswordAttempts ToPasswordAttempts() => new(Count, LastAttempt, BlockedUntil, ETag.ToString());
 }

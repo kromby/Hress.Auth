@@ -42,8 +42,12 @@ public class AuthenticationInteractor
         if (string.IsNullOrWhiteSpace(password))
             throw new ArgumentNullException(nameof(password));
 
+        // Counted before the user is looked up, so the limit can't depend on whether the user exists.
+        var attemptsKey = await _passwordAttempts.CountLoginAsync(username);
         var user = await _dataAccess.GetUserByUsername(username);
-        var attemptsKey = await _passwordAttempts.CountLoginAsync(user?.UserID, username);
+        if (user != null && !UsernameNormalizer.AreSame(user.Username, username))
+            user = null;
+
         var hashed = PasswordHasher.Hash(password, _authenticationInfo.Salt);
 
         if (user == null || user.UserID <= 0 || !PasswordHasher.Matches(hashed, user.PasswordHash))

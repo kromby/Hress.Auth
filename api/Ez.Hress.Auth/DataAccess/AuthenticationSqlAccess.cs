@@ -20,7 +20,7 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
     public async Task<UserCredentials?> GetUserByUsername(string username)
     {
         _log.LogInformation("[{Class}.{Method}] Getting user by username", _class, nameof(GetUserByUsername));
-        const string sql = "SELECT Id, ApiPassword FROM adm_User WHERE Username = @username";
+        const string sql = "SELECT Id, Username, ApiPassword FROM adm_User WHERE Username = @username";
 
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
@@ -31,7 +31,7 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
         if (!await reader.ReadAsync())
             return null;
 
-        return new UserCredentials(reader.GetInt32(0), reader.IsDBNull(1) ? null : reader.GetString(1));
+        return new UserCredentials(reader.GetInt32(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2));
     }
 
     public async Task<int> RedeemMagicCode(string code)
@@ -76,7 +76,7 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
 
     public async Task<UserCredentials?> GetUserByID(int userID)
     {
-        const string sql = "SELECT Id, ApiPassword FROM adm_User WHERE Id = @userID";
+        const string sql = "SELECT Id, Username, ApiPassword FROM adm_User WHERE Id = @userID";
 
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
@@ -87,7 +87,7 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
         if (!await reader.ReadAsync())
             return null;
 
-        return new UserCredentials(reader.GetInt32(0), reader.IsDBNull(1) ? null : reader.GetString(1));
+        return new UserCredentials(reader.GetInt32(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2));
     }
 
     public async Task<bool> SavePassword(int userID, string currentHash, string newHash)

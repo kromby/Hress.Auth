@@ -26,7 +26,7 @@ public class PasswordFunctionsTests
 
     public PasswordFunctionsTests()
     {
-        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, OldHash));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", OldHash));
         _dataAccess.Setup(x => x.SavePassword(220, OldHash, NewHash)).ReturnsAsync(true);
         var interactor = new AuthenticationInteractor(Info,
             _dataAccess.Object, Mock.Of<ITokenIssuer>(), InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());

@@ -24,7 +24,7 @@ public class PasswordAttemptsInteractorTests
         {
             Assert.Equal(TimeSpan.FromSeconds(seconds), await WaitAsync());
             _clock.Now += TimeSpan.FromSeconds(seconds) - TimeSpan.FromTicks(1);
-            await Assert.ThrowsAsync<TooManyAttemptsException>(() => _interactor.CountLoginAsync(220, "user"));
+            await Assert.ThrowsAsync<TooManyAttemptsException>(() => _interactor.CountLoginAsync("user"));
             _clock.Now += TimeSpan.FromTicks(1);
             await CountAsync(1);
         }
@@ -33,7 +33,7 @@ public class PasswordAttemptsInteractorTests
     [Fact]
     public async Task Count_ManyAttempts_WaitStaysAtMaximum()
     {
-        await _rows.SavePasswordAttempts(await _interactor.CountLoginAsync(220, "user"), new PasswordAttempts(int.MaxValue - 1, _clock.Now, _clock.Now, "1"));
+        await _rows.SavePasswordAttempts(await _interactor.CountLoginAsync("user"), new PasswordAttempts(int.MaxValue - 1, _clock.Now, _clock.Now, "1"));
         await CountAsync(1);
         Assert.Equal(PasswordAttemptsInteractor.MaximumWait, await WaitAsync());
     }
@@ -72,7 +72,7 @@ public class PasswordAttemptsInteractorTests
         {
             try
             {
-                await _interactor.CountLoginAsync(220, "user");
+                await _interactor.CountLoginAsync("user");
                 return 1;
             }
             catch (TooManyAttemptsException)
@@ -87,18 +87,21 @@ public class PasswordAttemptsInteractorTests
     public async Task Count_AlwaysOvertaken_IsRefused()
     {
         var dataAccess = new Mock<IPasswordAttemptsDataAccess>();
-        var ex = await Assert.ThrowsAsync<TooManyAttemptsException>(() => InMemoryPasswordAttempts.Interactor(dataAccess.Object).CountLoginAsync(220, "user"));
+        var ex = await Assert.ThrowsAsync<TooManyAttemptsException>(() => InMemoryPasswordAttempts.Interactor(dataAccess.Object).CountLoginAsync("user"));
         Assert.True(ex.RetryAfter > TimeSpan.Zero);
     }
 
     [Theory]
-    [InlineData("user", "USER")]
-    [InlineData("user", "user  ")]
-    [InlineData("user", "ｕｓｅｒ")]
-    public async Task CountLogin_SpellingsSqlServerTreatsAsEqual_ShareCount(string first, string second)
+    [InlineData(-200)]
+    [InlineData(5)]
+    public async Task Count_FreeAttempts_AreNotBlockedByClockDifferences(int milliseconds)
     {
-        Assert.Equal(await _interactor.CountLoginAsync(null, first), await _interactor.CountLoginAsync(null, second));
-        Assert.Equal(await _interactor.CountLoginAsync(220, first), await _interactor.CountLoginAsync(220, second));
+        // Instances' clocks differ a little, and time passes between reading the clock and the table.
+        for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
+        {
+            await CountAsync(1);
+            _clock.Now += TimeSpan.FromMilliseconds(milliseconds);
+        }
     }
 
     [Fact]
@@ -106,11 +109,11 @@ public class PasswordAttemptsInteractorTests
     {
         string[] keys =
         [
-            await _interactor.CountLoginAsync(220, "user"),
-            await _interactor.CountLoginAsync(221, "user"),
-            await _interactor.CountLoginAsync(null, "220"),
-            await _interactor.CountLoginAsync(null, "nobody"),
+            await _interactor.CountLoginAsync("user"),
+            await _interactor.CountLoginAsync("nobody"),
+            await _interactor.CountLoginAsync("220"),
             await _interactor.CountChangeAsync(220),
+            await _interactor.CountChangeAsync(221),
         ];
         Assert.Equal(keys.Length, keys.Distinct().Count());
     }
@@ -118,14 +121,14 @@ public class PasswordAttemptsInteractorTests
     [Fact]
     public async Task CountLogin_InvalidUnicode_IsCounted()
     {
-        await _interactor.CountLoginAsync(null, "\ud83d");
+        await _interactor.CountLoginAsync("\ud83d");
         Assert.Single(_rows.Keys);
     }
 
     [Fact]
     public async Task CountLogin_DoesNotStoreTheTypedText()
     {
-        await _interactor.CountLoginAsync(null, "typed-by-mistake");
+        await _interactor.CountLoginAsync("typed-by-mistake");
         Assert.Matches("^[0-9A-F]{64}$", Assert.Single(_rows.Keys));
     }
 
@@ -133,12 +136,12 @@ public class PasswordAttemptsInteractorTests
     {
         var key = string.Empty;
         for (var i = 0; i < times; i++)
-            key = await _interactor.CountLoginAsync(220, "user");
+            key = await _interactor.CountLoginAsync("user");
         return key;
     }
 
     private async Task<TimeSpan> WaitAsync() =>
-        (await Assert.ThrowsAsync<TooManyAttemptsException>(() => _interactor.CountLoginAsync(220, "user"))).RetryAfter;
+        (await Assert.ThrowsAsync<TooManyAttemptsException>(() => _interactor.CountLoginAsync("user"))).RetryAfter;
 
     private sealed class Clock : TimeProvider
     {

@@ -40,34 +40,32 @@ public class PasswordAttemptsInteractor
 
     /// <summary>
     /// Counts an attempt to log in. Must be called before the password is checked.
-    /// Existing users are counted by id: SQL Server finds the same user for many spellings (case, trailing spaces, full-width
-    /// letters), and each must not get its own count. Unknown usernames are counted too, so the limit doesn't show which exist.
+    /// Counts by <see cref="UsernameNormalizer"/>, for existing and unknown usernames alike, so the limit doesn't show which exist.
     /// </summary>
     /// <returns>Key for <see cref="ResetAsync"/>.</returns>
     /// <exception cref="TooManyAttemptsException">The password must not be checked.</exception>
-    public Task<string> CountLoginAsync(int? userID, string username) =>
-        CountAsync(userID is > 0 ? $"login-id:{userID}" : $"login-name:{Normalize(username)}", userID);
+    public Task<string> CountLoginAsync(string username) => CountAsync($"login:{UsernameNormalizer.Normalize(username)}");
 
     /// <summary>Same as <see cref="CountLoginAsync"/>, for the current password when changing it. A separate count, so guessing at login can't block it.</summary>
-    public Task<string> CountChangeAsync(int userID) => CountAsync($"change-id:{userID}", userID);
+    public Task<string> CountChangeAsync(int userID) => CountAsync($"change:{userID}");
 
     /// <summary>Starts over after a correct password.</summary>
     public Task ResetAsync(string key) => _dataAccess.DeletePasswordAttempts(key);
 
-    private async Task<string> CountAsync(string subject, int? userID)
+    private async Task<string> CountAsync(string subject)
     {
         // Keyed hash, never the typed text: people sometimes type their password in the username field.
         var key = Convert.ToHexString(HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes(subject)));
 
         for (var i = 0; i < MaximumTries; i++)
         {
-            var now = _timeProvider.GetUtcNow();
             var attempts = await _dataAccess.GetPasswordAttempts(key);
+            var now = _timeProvider.GetUtcNow();
 
-            if (attempts != null && attempts.BlockedUntil > now)
+            if (attempts?.BlockedUntil is { } blockedUntil && blockedUntil > now)
             {
-                _log.LogWarning("[{Class}.{Method}] Refused after {Count} attempts. Matched user: {UserID}", _class, nameof(CountAsync), attempts.Count, userID);
-                throw new TooManyAttemptsException(attempts.BlockedUntil - now);
+                _log.LogWarning("[{Class}.{Method}] Refused after {Count} attempts for {Key}.", _class, nameof(CountAsync), attempts.Count, key);
+                throw new TooManyAttemptsException(blockedUntil - now);
             }
 
             var count = attempts == null || now - attempts.LastAttempt > ForgetAfter ? 1 : attempts.Count + 1;
@@ -77,30 +75,17 @@ public class PasswordAttemptsInteractor
             // A parallel attempt was counted first. Read again, so every attempt is counted.
         }
 
-        _log.LogWarning("[{Class}.{Method}] Refused: too many parallel attempts. Matched user: {UserID}", _class, nameof(CountAsync), userID);
+        _log.LogWarning("[{Class}.{Method}] Refused: too many parallel attempts for {Key}.", _class, nameof(CountAsync), key);
         throw new TooManyAttemptsException(TimeSpan.FromSeconds(1));
     }
 
-    private static TimeSpan Wait(int count)
+    /// <summary>Null when the next attempt is free. A time of "now" would block it if another instance's clock is a little behind.</summary>
+    private static TimeSpan? Wait(int count)
     {
         if (count < FreeAttempts)
-            return TimeSpan.Zero;
+            return null;
 
         var wait = FirstWait * Math.Pow(2, Math.Min(count - FreeAttempts, 10));
         return wait < MaximumWait ? wait : MaximumWait;
-    }
-
-    /// <summary>Close to how SQL Server compares usernames, so an unknown username is counted like an existing one.</summary>
-    private static string Normalize(string username)
-    {
-        try
-        {
-            return username.Normalize(NormalizationForm.FormKC).TrimEnd().ToUpperInvariant();
-        }
-        catch (ArgumentException)
-        {
-            // Not valid Unicode, e.g. half of an emoji.
-            return username;
-        }
     }
 }

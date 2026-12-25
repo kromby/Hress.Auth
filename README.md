@@ -23,7 +23,8 @@ Access tokens: HS256 JWT, `sub` = user id, 7 days, same format Hress.Org issued.
 `POST /api/login` and `PUT /api/password` allow 5 attempts. After that each attempt starts a wait: 30 seconds, then double each time up to 15 minutes. During the wait the answer is 429 with `Retry-After`, even for the correct password. A correct password or a day without attempts starts the count over.
 
 - Each attempt is counted before the password is checked, so parallel guesses don't get around the limit.
-- Existing users are counted by user id, unknown usernames by the text typed. The answers are the same. The two endpoints have separate counts.
+- Login attempts are counted by username, ignoring case, spaces at the end and variants such as full-width letters. This happens before the user is looked up, so existing and unknown usernames get the same answers. A spelling that differs in any other way is refused, even if SQL Server would accept it.
+- The two endpoints have separate counts.
 - The count is in the `PasswordAttempts` table (created on first use), under a keyed hash. The text typed is never stored.
 - **If Table Storage is unavailable, no password is checked** and login fails. Without the count, guessing would be unlimited, and the OAuth flow needs the same storage anyway.
 - Not covered: trying one password on many usernames. A limit per IP address needs a header that callers can't set, and that hasn't been confirmed on Static Web Apps.
