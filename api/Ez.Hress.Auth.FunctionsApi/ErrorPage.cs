@@ -22,8 +22,17 @@ internal static class ErrorPage
             </head>
             <body>
               <main>
-                <h1>Ógild beiðni</h1>
-                <p>Þessi hlekkur er ekki gildur. Farðu aftur á síðuna sem þú komst frá og reyndu aftur.</p>
+                <header class="brand">
+                  <img src="/images/logo.png" alt="" width="72" height="72">
+                  <div>
+                    <p class="name">Hress.Org</p>
+                    <p>þar sem hressleikinn býr</p>
+                  </div>
+                </header>
+                <section>
+                  <h1>Ógild beiðni</h1>
+                  <p>Þessi hlekkur er ekki gildur. Farðu aftur á síðuna sem þú komst frá og reyndu aftur.</p>
+                </section>
               </main>
             </body>
             </html>

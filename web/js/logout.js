@@ -2,7 +2,9 @@ import { byId, returnPath, send, show } from "./common.js";
 
 byId("status").textContent = "Skrái út…";
 const response = await send("POST", "/api/logout");
-if (response?.ok) {
+// Ask again instead of trusting the answer: the cookie may still be there.
+const ended = response?.ok && (await send("GET", "/api/session"))?.status === 401;
+if (ended) {
   const back = returnPath("post_logout_redirect_uri");
   if (back) {
     location.replace(back);
