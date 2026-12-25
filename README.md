@@ -44,7 +44,7 @@ The user types a username or email address on `/forgot` and gets a link to `/res
 - Setting a new password starts the count of wrong passwords over, and sends an email saying the password was changed. **It doesn't end logins that are already active** (kromby/Hress.Org#824).
 - Only `ApiPassword` changes, not the old site's own password.
 
-Email goes through Azure Communication Services (`IEmailSender`). In local development it is written to the log instead. Without the email settings nothing is sent, and an error is logged.
+Email goes through Azure Communication Services (`IEmailSender`). In local development it is written to the log instead. Without the email settings `/forgot` answers with an error, and everything else works. There is no limit of our own on the total number of emails: Azure allows 100 an hour.
 
 ### OAuth 2.0 authorization code + PKCE
 

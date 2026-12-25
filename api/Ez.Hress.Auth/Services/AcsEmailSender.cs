@@ -17,6 +17,8 @@ public class AcsEmailSender : IEmailSender
         _fromAddress = fromAddress;
     }
 
+    public bool IsSetUp => true;
+
     public Task SendPasswordResetAsync(PasswordResetRecipient recipient, string link) =>
         SendAsync(recipient.Email, EmailTemplates.PasswordReset(recipient.Username, link));
 

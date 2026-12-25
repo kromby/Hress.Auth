@@ -48,6 +48,10 @@ public class PasswordResetInteractor
         if (string.IsNullOrWhiteSpace(usernameOrEmail) || usernameOrEmail.Length > MaximumInputLength)
             throw new ArgumentException("A username or email address is required.", nameof(usernameOrEmail));
 
+        // The same for everyone, so it shows nothing about the user. Before anything is counted or an earlier link is cancelled.
+        if (!_emailSender.IsSetUp)
+            throw new InvalidOperationException("Email is not set up, so no password link can be sent.");
+
         var input = usernameOrEmail.Trim();
         await _attempts.CountResetRequestAsync(input);
 

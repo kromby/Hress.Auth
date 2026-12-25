@@ -11,6 +11,8 @@ public class ConsoleEmailSender : IEmailSender
 
     public ConsoleEmailSender(ILogger<ConsoleEmailSender> log) => _log = log;
 
+    public bool IsSetUp => true;
+
     public Task SendPasswordResetAsync(PasswordResetRecipient recipient, string link) => Write(recipient, EmailTemplates.PasswordReset(recipient.Username, link));
 
     public Task SendPasswordChangedAsync(PasswordResetRecipient recipient) => Write(recipient, EmailTemplates.PasswordChanged(recipient.Username));

@@ -11,6 +11,8 @@ public class NoopEmailSender : IEmailSender
 
     public NoopEmailSender(ILogger<NoopEmailSender> log) => _log = log;
 
+    public bool IsSetUp => false;
+
     public Task SendPasswordResetAsync(PasswordResetRecipient recipient, string link) => Warn(recipient);
 
     public Task SendPasswordChangedAsync(PasswordResetRecipient recipient) => Warn(recipient);

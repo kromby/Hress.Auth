@@ -24,6 +24,7 @@ public class PasswordResetInteractorTests
         SetupFound(User);
         _dataAccess.Setup(x => x.GetPasswordResetRecipient(220)).ReturnsAsync(User);
         _dataAccess.Setup(x => x.ResetPassword(220, It.IsAny<string>())).ReturnsAsync(true);
+        _email.SetupGet(x => x.IsSetUp).Returns(true);
         _email.Setup(x => x.SendPasswordResetAsync(It.IsAny<PasswordResetRecipient>(), It.IsAny<string>()))
             .Callback((PasswordResetRecipient _, string link) => _links.Add(link)).Returns(Task.CompletedTask);
         _interactor = new PasswordResetInteractor(new AuthenticationInfo("token-key-token-key-token-key-0123456789", "issuer", "audience", "salt"),
@@ -147,8 +148,20 @@ public class PasswordResetInteractorTests
     [InlineData("a@b.is, c@d.is", false)]
     [InlineData("Name <a@b.is>", false)]
     [InlineData("a@localhost", false)]
+    [InlineData("a@gmail.", false)]
     [InlineData("", false)]
     public void Recipient_IsEmailAddress(string value, bool expected) => Assert.Equal(expected, PasswordResetRecipient.IsEmailAddress(value));
+
+    [Theory]
+    [InlineData("user")]
+    [InlineData("nobody")]
+    public async Task Request_EmailNotSetUp_FailsForEveryoneAndKeepsEarlierLink(string typed)
+    {
+        await RequestAsync("user");
+        _email.SetupGet(x => x.IsSetUp).Returns(false);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RequestAsync(typed));
+        await _interactor.ResetAsync(_links[0], "new password");
+    }
 
     [Fact]
     public async Task Request_NoOrTooLongInput_Throws()
