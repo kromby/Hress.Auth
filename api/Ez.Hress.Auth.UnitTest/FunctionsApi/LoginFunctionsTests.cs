@@ -23,10 +23,10 @@ public class LoginFunctionsTests
 
     public LoginFunctionsTests()
     {
-        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, PasswordHasher.Hash("password", "salt")));
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", "salt")));
         _dataAccess.Setup(x => x.RedeemMagicCode("code")).ReturnsAsync(220);
         var info = new AuthenticationInfo(Key, "issuer", "audience", "salt");
-        var authentication = new AuthenticationInteractor(info, _dataAccess.Object, new JwtTokenIssuer(info), Mock.Of<ILogger<AuthenticationInteractor>>());
+        var authentication = new AuthenticationInteractor(info, _dataAccess.Object, new JwtTokenIssuer(info), InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
         _functions = new LoginFunctions(authentication, _sessions, new PublicSite("https://auth.example"), Mock.Of<ILogger<LoginFunctions>>());
     }
 
@@ -59,6 +59,23 @@ public class LoginFunctionsTests
         AssertStatus(expectedStatus, await _functions.RunLogin(request));
         Assert.Equal(0, request.HttpContext.Response.Headers.SetCookie.Count);
         AssertNotCacheable(request);
+    }
+
+    [Fact]
+    public async Task RunLogin_TooManyWrong_Returns429ForExistingAndUnknownUsers()
+    {
+        foreach (var user in new[] { "user", "nobody" })
+        {
+            var body = $$"""{"username":"{{user}}","password":"wrong"}""";
+            for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
+                AssertStatus(401, await _functions.RunLogin(Request(body)));
+
+            var request = Request(body);
+            AssertStatus(429, await _functions.RunLogin(request));
+            Assert.InRange(int.Parse(request.HttpContext.Response.Headers.RetryAfter.ToString()), 1, 30);
+            Assert.Equal(0, request.HttpContext.Response.Headers.SetCookie.Count);
+            AssertNotCacheable(request);
+        }
     }
 
     [Theory]

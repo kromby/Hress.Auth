@@ -1,3 +1,4 @@
+using Ez.Hress.Auth.Entities;
 using Ez.Hress.Auth.FunctionsApi;
 using Microsoft.AspNetCore.Http;
 using System.Net;
@@ -7,6 +8,17 @@ namespace Ez.Hress.Auth.UnitTest.FunctionsApi;
 public class RequestUtilTests
 {
     private static readonly PublicSite Site = new("https://auth.example/");
+
+    [Theory]
+    [InlineData(1, "1")]
+    [InlineData(30000, "30")]
+    [InlineData(30100, "31")]
+    public void TooManyAttempts_RoundsWaitUp(int milliseconds, string expected)
+    {
+        var request = new DefaultHttpContext().Request;
+        RequestUtil.TooManyAttempts(request, new TooManyAttemptsException(TimeSpan.FromMilliseconds(milliseconds)));
+        Assert.Equal(expected, request.HttpContext.Response.Headers.RetryAfter.ToString());
+    }
 
     [Theory]
     [InlineData("1.2.3.4", "1.2.3.4")]

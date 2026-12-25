@@ -1,3 +1,4 @@
+using Ez.Hress.Auth.Entities;
 using Ez.Hress.Auth.FunctionsApi.Login;
 using Ez.Hress.Auth.UseCases;
 using Microsoft.AspNetCore.Http;
@@ -68,6 +69,10 @@ public class PasswordFunctions
         catch (ArgumentException)
         {
             return new BadRequestObjectResult($"Current password and a new password of at least {AuthenticationInteractor.MinimumPasswordLength} characters are required.");
+        }
+        catch (TooManyAttemptsException ex)
+        {
+            return RequestUtil.TooManyAttempts(req, ex);
         }
         catch (UnauthorizedAccessException)
         {

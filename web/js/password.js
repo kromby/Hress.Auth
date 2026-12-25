@@ -1,4 +1,4 @@
-import { byId, returnPath, send, show } from "./common.js";
+import { byId, returnPath, send, show, tooManyAttempts } from "./common.js";
 
 const goToLogin = () => {
   const query = new URLSearchParams(location.search);
@@ -53,6 +53,8 @@ byId("form").addEventListener("submit", async (event) => {
   button.disabled = false;
   if (response?.status === 400) {
     message.textContent = "Nýja lykilorðið þarf að vera að minnsta kosti 8 stafir og má ekki vera bara bil.";
+  } else if (response?.status === 429) {
+    message.textContent = tooManyAttempts(response);
   } else {
     message.textContent = "Ekki tókst að breyta lykilorðinu. Reyndu aftur eftir smástund.";
   }

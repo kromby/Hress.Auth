@@ -1,4 +1,4 @@
-import { byId, send, show } from "./common.js";
+import { byId, send, show, tooManyAttempts } from "./common.js";
 
 // Anyone can link here with any query. It only chooses between these fixed places on our own site,
 // and nothing from it is shown. /api/authorize checks the whole request again.
@@ -49,6 +49,8 @@ byId("form").addEventListener("submit", async (event) => {
     message.textContent = "Ó nei, það vantar meiri hressleika :( Notendanafn eða lykilorð er ekki rétt!";
     byId("password").value = "";
     byId("password").focus();
+  } else if (response?.status === 429) {
+    message.textContent = tooManyAttempts(response);
   } else {
     message.textContent = "Innskráning tókst ekki. Reyndu aftur eftir smástund.";
   }

@@ -1,3 +1,4 @@
+using Ez.Hress.Auth.Entities;
 using Ez.Hress.Auth.UseCases;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -74,6 +75,10 @@ public class LoginFunctions
         catch (ArgumentException)
         {
             return new BadRequestObjectResult("Username and password are required.");
+        }
+        catch (TooManyAttemptsException ex)
+        {
+            return RequestUtil.TooManyAttempts(req, ex);
         }
         catch (UnauthorizedAccessException)
         {

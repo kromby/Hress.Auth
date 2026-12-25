@@ -1,4 +1,7 @@
+using Ez.Hress.Auth.Entities;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using System.Globalization;
 using System.Net;
 
 namespace Ez.Hress.Auth.FunctionsApi;
@@ -58,6 +61,13 @@ internal static class RequestUtil
     {
         req.HttpContext.Response.Headers.CacheControl = "no-store";
         req.HttpContext.Response.Headers.Pragma = "no-cache";
+    }
+
+    /// <summary>429 with the wait in Retry-After, rounded up to whole seconds. The same for existing and unknown users.</summary>
+    public static IActionResult TooManyAttempts(HttpRequest req, TooManyAttemptsException ex)
+    {
+        req.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(ex.RetryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+        return new StatusCodeResult(StatusCodes.Status429TooManyRequests);
     }
 
     /// <summary>adm_User.LastLoggedInBy holds 15 characters, so a real IPv6 address doesn't fit and is stored as unknown.</summary>

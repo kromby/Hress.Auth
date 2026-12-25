@@ -25,6 +25,12 @@ export const send = async (method, path, body) => {
   }
 };
 
+/** Text for a 429: too many wrong passwords. */
+export const tooManyAttempts = (response) => {
+  const minutes = Math.ceil(Number(response.headers.get("Retry-After")) / 60) || 1;
+  return `Of margar tilraunir. Reyndu aftur eftir ${minutes === 1 ? "eina mínútu" : `${minutes} mínútur`}.`;
+};
+
 /**
  * Address on our own API that sends the user back to the app, or null when the page was opened without one.
  * The API only follows addresses the app has registered. Pages must never go to an address from the query themselves.

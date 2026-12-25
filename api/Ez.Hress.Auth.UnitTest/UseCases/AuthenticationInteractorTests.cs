@@ -17,13 +17,13 @@ public class AuthenticationInteractorTests
 
     public AuthenticationInteractorTests()
     {
-        _interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object, Mock.Of<ILogger<AuthenticationInteractor>>());
+        _interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
     }
 
     [Fact]
     public async Task VerifyPassword_CorrectPassword_ReturnsUserIdAndSavesLogin()
     {
-        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, PasswordHasher.Hash("password", Salt)));
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
 
         var userID = await _interactor.VerifyPasswordAsync("user", "password", Ip);
 
@@ -36,8 +36,8 @@ public class AuthenticationInteractorTests
     {
         // The minimum length is for new passwords only. Users with an older, shorter one must be able to log in and change it.
         var hash = PasswordHasher.Hash("abc", Salt);
-        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, hash));
-        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, hash));
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", hash));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
         _dataAccess.Setup(x => x.SavePassword(220, hash, It.IsAny<string>())).ReturnsAsync(true);
 
         Assert.Equal(220, await _interactor.VerifyPasswordAsync("user", "abc", Ip));
@@ -47,7 +47,7 @@ public class AuthenticationInteractorTests
     [Fact]
     public async Task VerifyPassword_WrongPassword_Throws()
     {
-        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, PasswordHasher.Hash("password", Salt)));
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("user", "wrong", Ip));
         _dataAccess.Verify(x => x.SaveLoginInformation(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
@@ -63,8 +63,128 @@ public class AuthenticationInteractorTests
     [Fact]
     public async Task VerifyPassword_UserWithoutPassword_Throws()
     {
-        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, null));
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", null));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("user", "password", Ip));
+    }
+
+    [Theory]
+    [InlineData("user")]
+    [InlineData("nobody")]
+    public async Task VerifyPassword_TooManyWrong_RefusesEvenCorrectPassword(string username)
+    {
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
+
+        for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync(username, "wrong", Ip));
+
+        await Assert.ThrowsAsync<TooManyAttemptsException>(() => _interactor.VerifyPasswordAsync(username, "password", Ip));
+        _dataAccess.Verify(x => x.SaveLoginInformation(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("USER")]
+    [InlineData("user  ")]
+    [InlineData("ｕｓｅｒ")]
+    public async Task VerifyPassword_AcceptedSpellings_ShareOneCount(string spelling)
+    {
+        // Like SQL Server, which finds the same user for all of these.
+        _dataAccess.Setup(x => x.GetUserByUsername(It.IsAny<string>())).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
+        Assert.Equal(220, await _interactor.VerifyPasswordAsync(spelling, "password", Ip));
+
+        for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("user", "wrong", Ip));
+        await Assert.ThrowsAsync<TooManyAttemptsException>(() => _interactor.VerifyPasswordAsync(spelling, "password", Ip));
+    }
+
+    [Theory]
+    [InlineData("user\u00AD")]
+    [InlineData("us\u200Ber")]
+    public async Task VerifyPassword_OtherSpellingSqlServerFinds_IsRefused(string spelling)
+    {
+        // It has a count of its own, so accepting it would get around the limit.
+        _dataAccess.Setup(x => x.GetUserByUsername(spelling)).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync(spelling, "password", Ip));
+    }
+
+    [Theory]
+    [InlineData("\t")]
+    [InlineData("\u00A0")]
+    [InlineData("\u00AD")]
+    public async Task VerifyPassword_Limit_DoesNotShowWhichUsersExist(string suffix)
+    {
+        var answers = new List<Type>();
+        foreach (var exists in new[] { true, false })
+        {
+            var dataAccess = new Mock<IAuthenticationDataAccess>();
+            if (exists)
+                dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
+            var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), dataAccess.Object, _tokenIssuer.Object,
+                InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
+
+            for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() => interactor.VerifyPasswordAsync("user", "wrong", Ip));
+            answers.Add((await Assert.ThrowsAnyAsync<Exception>(() => interactor.VerifyPasswordAsync("user" + suffix, "wrong", Ip))).GetType());
+        }
+        Assert.Equal(answers[0], answers[1]);
+    }
+
+    [Fact]
+    public async Task ChangePassword_CorrectPassword_StartsCountOver()
+    {
+        var hash = PasswordHasher.Hash("old password", Salt);
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
+        _dataAccess.Setup(x => x.SavePassword(220, hash, It.IsAny<string>())).ReturnsAsync(true);
+
+        for (var round = 0; round < 2; round++)
+        {
+            for (var i = 1; i < PasswordAttemptsInteractor.FreeAttempts; i++)
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.ChangePasswordAsync(220, "wrong", "new password"));
+            await _interactor.ChangePasswordAsync(220, "old password", "new password");
+        }
+    }
+
+    [Fact]
+    public async Task VerifyPassword_CorrectPassword_StartsCountOver()
+    {
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
+
+        for (var round = 0; round < 2; round++)
+        {
+            for (var i = 1; i < PasswordAttemptsInteractor.FreeAttempts; i++)
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("user", "wrong", Ip));
+            Assert.Equal(220, await _interactor.VerifyPasswordAsync("user", "password", Ip));
+        }
+    }
+
+    [Fact]
+    public async Task PasswordChecks_AttemptsCannotBeCounted_AreRefused()
+    {
+        // Deliberate: without the count, guessing would be unlimited.
+        var hash = PasswordHasher.Hash("password", Salt);
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", hash));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
+        var broken = new Mock<IPasswordAttemptsDataAccess>();
+        broken.Setup(x => x.GetPasswordAttempts(It.IsAny<string>())).ThrowsAsync(new InvalidOperationException("storage is down"));
+        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object,
+            InMemoryPasswordAttempts.Interactor(broken.Object), Mock.Of<ILogger<AuthenticationInteractor>>());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => interactor.VerifyPasswordAsync("user", "password", Ip));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => interactor.ChangePasswordAsync(220, "password", "new password"));
+        _dataAccess.Verify(x => x.SavePassword(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ChangePassword_TooManyWrong_IsRefusedButLoginStillWorks()
+    {
+        var hash = PasswordHasher.Hash("old password", Salt);
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", hash));
+
+        for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.ChangePasswordAsync(220, "wrong", "new password"));
+
+        await Assert.ThrowsAsync<TooManyAttemptsException>(() => _interactor.ChangePasswordAsync(220, "old password", "new password"));
+        Assert.Equal(220, await _interactor.VerifyPasswordAsync("user", "old password", Ip));
     }
 
     [Theory]
@@ -106,7 +226,7 @@ public class AuthenticationInteractorTests
     public async Task VerifyPassword_Failed_DoesNotLogUsername()
     {
         var log = new Mock<ILogger<AuthenticationInteractor>>();
-        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object, log.Object);
+        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), log.Object);
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => interactor.VerifyPasswordAsync("typed-by-mistake", "x", Ip));
 
@@ -130,8 +250,8 @@ public class AuthenticationInteractorTests
     public async Task ChangePassword_NewPasswordWorksOnNextLogin()
     {
         var hash = PasswordHasher.Hash("old password", Salt);
-        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(() => new UserCredentials(220, hash));
-        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(() => new UserCredentials(220, hash));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(() => new UserCredentials(220, "user", hash));
+        _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(() => new UserCredentials(220, "user", hash));
         _dataAccess.Setup(x => x.SavePassword(220, hash, It.IsAny<string>())).Callback((int _, string _, string saved) => hash = saved).ReturnsAsync(true);
 
         await _interactor.ChangePasswordAsync(220, "old password", "nýtt lykilorð");
@@ -144,7 +264,7 @@ public class AuthenticationInteractorTests
     public async Task ChangePassword_ChangedByParallelRequest_Throws()
     {
         var hash = PasswordHasher.Hash("old password", Salt);
-        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, hash));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
         _dataAccess.Setup(x => x.SavePassword(220, hash, It.IsAny<string>())).ReturnsAsync(false);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.ChangePasswordAsync(220, "old password", "new password"));
     }
@@ -158,7 +278,7 @@ public class AuthenticationInteractorTests
     [Fact]
     public async Task ChangePassword_UnknownUserOrNoPassword_Throws()
     {
-        _dataAccess.Setup(x => x.GetUserByID(221)).ReturnsAsync(new UserCredentials(221, null));
+        _dataAccess.Setup(x => x.GetUserByID(221)).ReturnsAsync(new UserCredentials(221, "user", null));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.ChangePasswordAsync(220, "old password", "new password"));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.ChangePasswordAsync(221, "old password", "new password"));
         _dataAccess.Verify(x => x.SavePassword(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
