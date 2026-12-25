@@ -13,10 +13,10 @@ public interface IAuthenticationDataAccess
     /// <summary>Replaces the password hash if it is still <paramref name="currentHash"/>. Returns false when it has changed in the meantime.</summary>
     Task<bool> SavePassword(int userID, string currentHash, string newHash);
 
-    /// <summary>Sets the password hash of an active user, whatever it was.</summary>
-    Task ResetPassword(int userID, string newHash);
+    /// <summary>Sets the password hash of an active user, whatever it was. Returns false when the user is locked or deleted.</summary>
+    Task<bool> ResetPassword(int userID, string newHash);
 
-    /// <summary>Active users with this username or email address. A user has one entry per email address, newest first.</summary>
+    /// <summary>Active users with this username or email address. A user has one entry per valid email address, newest first.</summary>
     Task<IReadOnlyList<PasswordResetRecipient>> GetPasswordResetRecipients(string usernameOrEmail);
 
     /// <summary>An active user with their newest email address, or null.</summary>

@@ -25,6 +25,7 @@ public class PasswordResetFunctionsTests
     {
         _dataAccess.Setup(x => x.GetPasswordResetRecipients(It.IsAny<string>())).ReturnsAsync([User]);
         _dataAccess.Setup(x => x.GetPasswordResetRecipient(220)).ReturnsAsync(User);
+        _dataAccess.Setup(x => x.ResetPassword(220, It.IsAny<string>())).ReturnsAsync(true);
         _email.Setup(x => x.SendPasswordResetAsync(User, It.IsAny<string>())).Callback((PasswordResetRecipient _, string link) => _link = link).Returns(Task.CompletedTask);
         var interactor = new PasswordResetInteractor(new AuthenticationInfo("token-key-token-key-token-key-0123456789", "issuer", "audience", "salt"),
             _dataAccess.Object, new InMemoryPasswordResets(), InMemoryPasswordAttempts.Interactor(), _email.Object, TimeProvider.System, Mock.Of<ILogger<PasswordResetInteractor>>());

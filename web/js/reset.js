@@ -10,6 +10,9 @@ if (back) {
   byId("again").href = `/forgot${location.search}`;
 }
 
+// The code has no more use. Take it out of the address, so Reload and Back don't show the form again.
+const dropCode = () => history.replaceState(null, "", location.pathname + location.search);
+
 const showOnly = (id) => {
   show("form", false);
   show(id);
@@ -35,6 +38,7 @@ byId("form").addEventListener("submit", async (event) => {
   button.disabled = true;
   const response = await send("POST", "/api/password/reset", { code, newPassword });
   if (response?.ok) {
+    dropCode();
     event.target.reset();
     showOnly("done");
     return;
@@ -43,6 +47,7 @@ byId("form").addEventListener("submit", async (event) => {
   if (response?.status === 400) {
     const error = await response.json().catch(() => null);
     if (error?.error === "invalid_code") {
+      dropCode();
       event.target.reset();
       showOnly("invalid");
       return;

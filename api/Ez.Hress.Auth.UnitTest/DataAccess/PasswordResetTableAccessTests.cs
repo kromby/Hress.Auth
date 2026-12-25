@@ -48,6 +48,21 @@ public class PasswordResetTableAccessTests
         await Assert.ThrowsAsync<RequestFailedException>(() => _dataAccess.RedeemResetCode(220, "tag"));
     }
 
+    [Fact]
+    public async Task Get_ReturnsRowWithItsVersion()
+    {
+        var entity = new PasswordResetTableEntity(220, new PasswordResetCode("hash", DateTimeOffset.UnixEpoch)) { ETag = new ETag("tag") };
+        _table.Setup(x => x.GetEntityIfExistsAsync<PasswordResetTableEntity>("220", PasswordResetTableEntity.Row, null, It.IsAny<CancellationToken>())).ReturnsAsync(Response.FromValue(entity, Mock.Of<Response>()));
+        Assert.Equal(new PasswordResetCode("hash", DateTimeOffset.UnixEpoch, "tag"), await _dataAccess.GetResetCode(220));
+    }
+
+    [Fact]
+    public async Task Delete_RemovesAnyVersion()
+    {
+        await _dataAccess.DeleteResetCode(220);
+        _table.Verify(x => x.DeleteEntityAsync("220", PasswordResetTableEntity.Row, ETag.All, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private void SetupFailure(int status) =>
         _table.Setup(x => x.DeleteEntityAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<ETag>(), It.IsAny<CancellationToken>())).ThrowsAsync(new RequestFailedException(status, "refused"));
 }

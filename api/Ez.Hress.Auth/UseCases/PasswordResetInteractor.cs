@@ -61,8 +61,7 @@ public class PasswordResetInteractor
 
         _log.LogInformation("[{Class}.{Method}] Password link requested. Matching users: {Count}", _class, nameof(RequestAsync), recipients.Count);
 
-        foreach (var recipient in recipients)
-            await SendLinkAsync(recipient, createLink);
+        await Task.WhenAll(recipients.Select(r => TryAsync(() => SendLinkAsync(r, createLink), "Sending the password link", r.UserID)));
     }
 
     /// <summary>Sets a new password with the code from a link.</summary>
@@ -88,7 +87,12 @@ public class PasswordResetInteractor
             throw new InvalidResetCodeException();
         }
 
-        await _dataAccess.ResetPassword(userID.Value, PasswordHasher.Hash(newPassword, _authenticationInfo.Salt));
+        if (!await _dataAccess.ResetPassword(userID.Value, PasswordHasher.Hash(newPassword, _authenticationInfo.Salt)))
+        {
+            _log.LogWarning("[{Class}.{Method}] User {UserID} was locked or deleted in the meantime.", _class, nameof(ResetAsync), userID);
+            throw new InvalidResetCodeException();
+        }
+
         _log.LogInformation("[{Class}.{Method}] New password set for user {UserID}.", _class, nameof(ResetAsync), userID);
 
         // The password is saved. Nothing after this may make it look like it failed.
@@ -110,13 +114,10 @@ public class PasswordResetInteractor
             return;
         }
 
-        await TryAsync(async () =>
-        {
-            // The user id in front finds the row. Only the random part is secret.
-            var code = string.Create(CultureInfo.InvariantCulture, $"{recipient.UserID}.{RandomNumberGenerator.GetHexString(64, lowercase: true)}");
-            await _resetDataAccess.SaveResetCode(recipient.UserID, new PasswordResetCode(Hash(code), _timeProvider.GetUtcNow() + CodeLifetime));
-            await _emailSender.SendPasswordResetAsync(recipient, createLink(code));
-        }, "Sending the password link", recipient.UserID);
+        // The user id in front finds the row. Only the random part is secret.
+        var code = string.Create(CultureInfo.InvariantCulture, $"{recipient.UserID}.{RandomNumberGenerator.GetHexString(64, lowercase: true)}");
+        await _resetDataAccess.SaveResetCode(recipient.UserID, new PasswordResetCode(Hash(code), _timeProvider.GetUtcNow() + CodeLifetime));
+        await _emailSender.SendPasswordResetAsync(recipient, createLink(code));
     }
 
     private async Task TryAsync(Func<Task> action, string description, int userID)

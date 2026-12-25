@@ -105,9 +105,9 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
         return await command.ExecuteNonQueryAsync() > 0;
     }
 
-    public async Task ResetPassword(int userID, string newHash)
+    public async Task<bool> ResetPassword(int userID, string newHash)
     {
-        const string sql = "UPDATE adm_User SET ApiPassword = @newHash WHERE Id = @userID AND Deleted IS NULL";
+        const string sql = "UPDATE adm_User SET ApiPassword = @newHash WHERE Id = @userID AND Deleted IS NULL AND ISNULL(IsLocked, 0) = 0";
 
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
@@ -115,14 +115,13 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
         command.Parameters.AddWithValue("@userID", userID);
         command.Parameters.AddWithValue("@newHash", newHash);
 
-        if (await command.ExecuteNonQueryAsync() == 0)
-            throw new InvalidOperationException("The new password was not saved.");
+        return await command.ExecuteNonQueryAsync() > 0;
     }
 
     public Task<IReadOnlyList<PasswordResetRecipient>> GetPasswordResetRecipients(string usernameOrEmail) =>
         // By user id, so a user found by one address is returned with all of them.
         GetRecipients(@"u.Id IN (SELECT Id FROM adm_User WHERE Username = @value
-                            UNION SELECT UserId FROM upf_Communication WHERE TypeId = @emailType AND Deleted IS NULL AND CommunicationValue = @value)", usernameOrEmail);
+                            UNION SELECT UserId FROM upf_Communication WHERE TypeId = @emailType AND Deleted IS NULL AND LTRIM(CommunicationValue) = @value)", usernameOrEmail);
 
     public async Task<PasswordResetRecipient?> GetPasswordResetRecipient(int userID) =>
         (await GetRecipients("u.Id = @value", userID)).FirstOrDefault();
@@ -137,7 +136,6 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
                     WHERE   {condition}
                         AND c.TypeId = @emailType
                         AND c.Deleted IS NULL
-                        AND c.CommunicationValue LIKE '%_@_%'
                         AND u.Deleted IS NULL
                         AND ISNULL(u.IsLocked, 0) = 0
                     ORDER BY ISNULL(c.Updated, c.Inserted) DESC, c.Id DESC";
@@ -151,7 +149,11 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
         var recipients = new List<PasswordResetRecipient>();
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())
-            recipients.Add(new PasswordResetRecipient(reader.GetInt32(0), reader.GetString(1), reader.GetString(2).Trim()));
+        {
+            var email = reader.IsDBNull(2) ? string.Empty : reader.GetString(2).Trim();
+            if (PasswordResetRecipient.IsEmailAddress(email))
+                recipients.Add(new PasswordResetRecipient(reader.GetInt32(0), reader.GetString(1), email));
+        }
 
         return recipients;
     }

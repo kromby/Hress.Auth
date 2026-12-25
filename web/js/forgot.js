@@ -1,7 +1,10 @@
-import { byId, send, show, tooManyAttempts } from "./common.js";
+import { byId, returnPath, send, show, tooManyAttempts } from "./common.js";
 
-// The query came with the user from /login. Going back with it lets them finish logging in to the app.
-byId("back").querySelector("a").href = `/login${location.search}`;
+// From /login, the query lets the user go back and finish logging in to the app.
+// From a link that didn't work there is no login to finish, so go to the app, which starts a new one.
+const query = new URLSearchParams(location.search);
+const canFinishLogin = query.has("response_type") || query.get("next") === "password";
+byId("back").querySelector("a").href = (!canFinishLogin && returnPath("return_uri")) || `/login${location.search}`;
 show("back");
 show("form");
 byId("user").focus();
@@ -15,7 +18,7 @@ byId("form").addEventListener("submit", async (event) => {
 
   const response = await send("POST", "/api/password/forgot", {
     user: byId("user").value,
-    client_id: new URLSearchParams(location.search).get("client_id"),
+    client_id: query.get("client_id"),
   });
 
   if (response?.ok) {
