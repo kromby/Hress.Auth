@@ -10,6 +10,7 @@ namespace Ez.Hress.Auth.FunctionsApi.Login;
 public class SessionFunctions
 {
     private const string _class = nameof(SessionFunctions);
+    private const string LoggedOut = "logged-out";
     private readonly SessionInteractor _sessionInteractor;
     private readonly PublicSite _publicSite;
     private readonly ILogger<SessionFunctions> _log;
@@ -37,7 +38,7 @@ public class SessionFunctions
     }
 
     /// <summary>
-    /// Removes the session cookie, so the next login asks for the password. Called by the auth app's log-out page.
+    /// Ends the session in this browser, so the next login asks for the password. Called by the auth app's log-out page.
     /// Access tokens the apps already have stay valid until they expire.
     /// </summary>
     [Function("logout")]
@@ -51,13 +52,16 @@ public class SessionFunctions
             return new StatusCodeResult(StatusCodes.Status403Forbidden);
         }
 
-        // Same attributes as when it was set: browsers ignore a __Host- cookie without Secure and Path=/.
-        req.HttpContext.Response.Cookies.Delete(LoginFunctions.SessionCookieName, new CookieOptions
+        // Overwrite the cookie instead of deleting it: the live Static Web App drops the header that Cookies.Delete sends,
+        // so the session survived. Same attributes as at login: browsers ignore a __Host- cookie without Secure and Path=/.
+        req.HttpContext.Response.Cookies.Append(LoginFunctions.SessionCookieName, LoggedOut, new CookieOptions
         {
             HttpOnly = true,
             Secure = true,
             SameSite = SameSiteMode.Lax,
             Path = "/",
+            MaxAge = TimeSpan.FromMinutes(1),
+            IsEssential = true,
         });
         return new NoContentResult();
     }

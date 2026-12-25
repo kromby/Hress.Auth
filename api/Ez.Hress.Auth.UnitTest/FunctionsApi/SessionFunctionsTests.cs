@@ -50,15 +50,17 @@ public class SessionFunctionsTests
     }
 
     [Fact]
-    public void RunLogout_RemovesCookie()
+    public void RunLogout_ReplacesSessionWithWorthlessCookie()
     {
         var request = Request(_sessions.CreateSession(220));
 
         Assert.IsType<NoContentResult>(_functions.RunLogout(request));
 
         var parts = Assert.Single(request.HttpContext.Response.Headers.SetCookie)!.ToLowerInvariant().Split("; ");
-        Assert.Equal("__host-hress-session=", parts[0]);
-        Assert.Equal(["expires=thu, 01 jan 1970 00:00:00 gmt", "httponly", "path=/", "samesite=lax", "secure"], parts.Skip(1).Order());
+        // Not empty and not expired: Static Web Apps drops a cookie like that, and the session would survive.
+        Assert.Equal("__host-hress-session=logged-out", parts[0]);
+        Assert.Equal(["httponly", "max-age=60", "path=/", "samesite=lax", "secure"], parts.Skip(1).Order());
+        Assert.IsType<UnauthorizedResult>(_functions.RunCheck(Request("logged-out")));
     }
 
     [Fact]
