@@ -23,7 +23,8 @@
       <noscript><p>Kveikja þarf á JavaScript í vafranum til að nota þessa síðu.</p></noscript>
       <!-- "post" matters if the script fails to load: the password must never end up in the address. -->
       <form id="form" method="post" action="/api/login" hidden>
-        <p id="reason" hidden>Skráðu þig inn til að breyta lykilorðinu.</p>
+        <p id="reason-password" hidden>Skráðu þig inn til að breyta lykilorðinu.</p>
+        <p id="reason-logout-all" hidden>Skráðu þig inn til að geta skráð út alls staðar.</p>
         <label for="username">Notendanafn</label>
         <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
         <label for="password">Lykilorð</label>
@@ -36,6 +37,7 @@
         <p>Innskráning er virk í þessum vafra.</p>
         <p><a href="/password">Breyta lykilorði</a></p>
         <p><a href="/logout">Útskrá</a></p>
+        <p><a href="/logout-all">Útskrá alls staðar</a></p>
       </div>
     </section>
   </main>

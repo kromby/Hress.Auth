@@ -5,5 +5,5 @@ namespace Ez.Hress.Auth.UseCases;
 /// <summary>Creates the access tokens apps use. Keeps the token format and signing out of the use cases.</summary>
 public interface ITokenIssuer
 {
-    AccessToken CreateAccessToken(int userID);
+    AccessToken CreateAccessToken(UserLogin login);
 }

@@ -17,9 +17,10 @@ public class AuthenticationInteractor
     private readonly IPasswordResetDataAccess _resetDataAccess;
     private readonly ITokenIssuer _tokenIssuer;
     private readonly PasswordAttemptsInteractor _passwordAttempts;
+    private readonly UserLoginInteractor _userLogins;
     private readonly ILogger<AuthenticationInteractor> _log;
 
-    public AuthenticationInteractor(AuthenticationInfo authenticationInfo, IAuthenticationDataAccess dataAccess, IPasswordResetDataAccess resetDataAccess, ITokenIssuer tokenIssuer, PasswordAttemptsInteractor passwordAttempts, ILogger<AuthenticationInteractor> log)
+    public AuthenticationInteractor(AuthenticationInfo authenticationInfo, IAuthenticationDataAccess dataAccess, IPasswordResetDataAccess resetDataAccess, ITokenIssuer tokenIssuer, PasswordAttemptsInteractor passwordAttempts, UserLoginInteractor userLogins, ILogger<AuthenticationInteractor> log)
     {
         ArgumentNullException.ThrowIfNull(authenticationInfo);
         authenticationInfo.Validate();
@@ -29,14 +30,15 @@ public class AuthenticationInteractor
         _resetDataAccess = resetDataAccess;
         _tokenIssuer = tokenIssuer;
         _passwordAttempts = passwordAttempts;
+        _userLogins = userLogins;
         _log = log;
     }
 
     /// <summary>
-    /// Checks username and password. Returns the user id, or throws <see cref="UnauthorizedAccessException"/>.
+    /// Checks username and password. Returns the new login, or throws <see cref="UnauthorizedAccessException"/>.
     /// After too many attempts it throws <see cref="TooManyAttemptsException"/>, whether or not the password is correct.
     /// </summary>
-    public async Task<int> VerifyPasswordAsync(string username, string password, string ipAddress)
+    public async Task<UserLogin> VerifyPasswordAsync(string username, string password, string ipAddress)
     {
         if (string.IsNullOrWhiteSpace(username))
             throw new ArgumentNullException(nameof(username));
@@ -59,9 +61,17 @@ public class AuthenticationInteractor
             throw new UnauthorizedAccessException();
         }
 
+        // Look again after the login is made: a password change since the first look would not end this login.
+        var login = await _userLogins.StartAsync(user.UserID);
+        if ((await _dataAccess.GetUserByID(user.UserID))?.PasswordHash != user.PasswordHash)
+        {
+            _log.LogWarning("[{Class}.{Method}] Password of user {UserID} was changed during login.", _class, nameof(VerifyPasswordAsync), user.UserID);
+            throw new UnauthorizedAccessException();
+        }
+
         await _passwordAttempts.ResetAsync(attemptsKey);
         await _dataAccess.SaveLoginInformation(user.UserID, ipAddress);
-        return user.UserID;
+        return login;
     }
 
     /// <summary>Legacy: exchanges a one-use magic code (old site → SPA hand-over) for an access token.</summary>
@@ -77,8 +87,12 @@ public class AuthenticationInteractor
             throw new UnauthorizedAccessException();
         }
 
+        // The old site makes these codes too, and may do so for a locked or deleted user.
+        var login = await _userLogins.CheckAsync(await _userLogins.StartAsync(userID))
+            ?? throw new UnauthorizedAccessException();
+
         await _dataAccess.SaveLoginInformation(userID, ipAddress);
-        return _tokenIssuer.CreateAccessToken(userID).Value;
+        return _tokenIssuer.CreateAccessToken(login).Value;
     }
 
     /// <summary>
@@ -96,10 +110,10 @@ public class AuthenticationInteractor
     }
 
     /// <summary>
-    /// Changes a password, or throws <see cref="UnauthorizedAccessException"/> when the current password is wrong,
+    /// Changes a password and ends all the user's logins. Returns a new login for this browser, or throws <see cref="UnauthorizedAccessException"/> when the current password is wrong,
     /// and <see cref="TooManyAttemptsException"/> after too many attempts.
     /// </summary>
-    public async Task ChangePasswordAsync(int userID, string password, string newPassword)
+    public async Task<UserLogin> ChangePasswordAsync(int userID, string password, string newPassword)
     {
         if (userID <= 0)
             throw new ArgumentException("UserID must be greater than 0", nameof(userID));
@@ -121,6 +135,7 @@ public class AuthenticationInteractor
         await _passwordAttempts.ResetAsync(attemptsKey);
         // An unused password link must not work after this. Before saving, so an error here doesn't hide that the password was changed.
         await _resetDataAccess.DeleteResetCode(userID);
+        var login = await _userLogins.EndAllAsync(userID);
 
         if (!await _dataAccess.SavePassword(userID, currentHash, PasswordHasher.Hash(newPassword, _authenticationInfo.Salt)))
         {
@@ -129,6 +144,7 @@ public class AuthenticationInteractor
         }
 
         _log.LogInformation("[{Class}.{Method}] Password changed for user {UserID}.", _class, nameof(ChangePasswordAsync), userID);
+        return await _userLogins.EndAllAgainAsync(login);
     }
 
     /// <summary>The rule for all new passwords. Older, shorter ones still work for logging in.</summary>

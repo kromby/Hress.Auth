@@ -17,7 +17,7 @@ public class AuthenticationInteractorTests
 
     public AuthenticationInteractorTests()
     {
-        _interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
+        _interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), TestLogins.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
     }
 
     [Fact]
@@ -27,7 +27,7 @@ public class AuthenticationInteractorTests
         var links = new Mock<IPasswordResetDataAccess>();
         _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
         _dataAccess.Setup(x => x.SavePassword(220, hash, It.IsAny<string>())).ReturnsAsync(true);
-        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, links.Object, _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
+        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, links.Object, _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), TestLogins.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
 
         await interactor.ChangePasswordAsync(220, "password", "new password");
 
@@ -38,10 +38,11 @@ public class AuthenticationInteractorTests
     public async Task VerifyPassword_CorrectPassword_ReturnsUserIdAndSavesLogin()
     {
         _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
 
-        var userID = await _interactor.VerifyPasswordAsync("user", "password", Ip);
+        var login = await _interactor.VerifyPasswordAsync("user", "password", Ip);
 
-        Assert.Equal(220, userID);
+        Assert.Equal(new UserLogin(220), login);
         _dataAccess.Verify(x => x.SaveLoginInformation(220, Ip), Times.Once);
     }
 
@@ -52,9 +53,10 @@ public class AuthenticationInteractorTests
         var hash = PasswordHasher.Hash("abc", Salt);
         _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", hash));
         _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
         _dataAccess.Setup(x => x.SavePassword(220, hash, It.IsAny<string>())).ReturnsAsync(true);
 
-        Assert.Equal(220, await _interactor.VerifyPasswordAsync("user", "abc", Ip));
+        Assert.Equal(new UserLogin(220), await _interactor.VerifyPasswordAsync("user", "abc", Ip));
         await _interactor.ChangePasswordAsync(220, "abc", "new password");
     }
 
@@ -62,6 +64,7 @@ public class AuthenticationInteractorTests
     public async Task VerifyPassword_WrongPassword_Throws()
     {
         _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("user", "wrong", Ip));
         _dataAccess.Verify(x => x.SaveLoginInformation(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
@@ -78,6 +81,7 @@ public class AuthenticationInteractorTests
     public async Task VerifyPassword_UserWithoutPassword_Throws()
     {
         _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", null));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", null));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("user", "password", Ip));
     }
 
@@ -87,6 +91,7 @@ public class AuthenticationInteractorTests
     public async Task VerifyPassword_TooManyWrong_RefusesEvenCorrectPassword(string username)
     {
         _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
 
         for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync(username, "wrong", Ip));
@@ -103,7 +108,8 @@ public class AuthenticationInteractorTests
     {
         // Like SQL Server, which finds the same user for all of these.
         _dataAccess.Setup(x => x.GetUserByUsername(It.IsAny<string>())).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
-        Assert.Equal(220, await _interactor.VerifyPasswordAsync(spelling, "password", Ip));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
+        Assert.Equal(new UserLogin(220), await _interactor.VerifyPasswordAsync(spelling, "password", Ip));
 
         for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("user", "wrong", Ip));
@@ -117,6 +123,7 @@ public class AuthenticationInteractorTests
     {
         // It has a count of its own, so accepting it would get around the limit.
         _dataAccess.Setup(x => x.GetUserByUsername(spelling)).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync(spelling, "password", Ip));
     }
 
@@ -132,8 +139,9 @@ public class AuthenticationInteractorTests
             var dataAccess = new Mock<IAuthenticationDataAccess>();
             if (exists)
                 dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
+                dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
             var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), _tokenIssuer.Object,
-                InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
+                InMemoryPasswordAttempts.Interactor(), TestLogins.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
 
             for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
                 await Assert.ThrowsAsync<UnauthorizedAccessException>(() => interactor.VerifyPasswordAsync("user", "wrong", Ip));
@@ -161,12 +169,13 @@ public class AuthenticationInteractorTests
     public async Task VerifyPassword_CorrectPassword_StartsCountOver()
     {
         _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", Salt)));
 
         for (var round = 0; round < 2; round++)
         {
             for (var i = 1; i < PasswordAttemptsInteractor.FreeAttempts; i++)
                 await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("user", "wrong", Ip));
-            Assert.Equal(220, await _interactor.VerifyPasswordAsync("user", "password", Ip));
+            Assert.Equal(new UserLogin(220), await _interactor.VerifyPasswordAsync("user", "password", Ip));
         }
     }
 
@@ -177,10 +186,11 @@ public class AuthenticationInteractorTests
         var hash = PasswordHasher.Hash("password", Salt);
         _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", hash));
         _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
         var broken = new Mock<IPasswordAttemptsDataAccess>();
         broken.Setup(x => x.GetPasswordAttempts(It.IsAny<string>())).ThrowsAsync(new InvalidOperationException("storage is down"));
         var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), _tokenIssuer.Object,
-            InMemoryPasswordAttempts.Interactor(broken.Object), Mock.Of<ILogger<AuthenticationInteractor>>());
+            InMemoryPasswordAttempts.Interactor(broken.Object), TestLogins.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => interactor.VerifyPasswordAsync("user", "password", Ip));
         await Assert.ThrowsAsync<InvalidOperationException>(() => interactor.ChangePasswordAsync(220, "password", "new password"));
@@ -193,12 +203,13 @@ public class AuthenticationInteractorTests
         var hash = PasswordHasher.Hash("old password", Salt);
         _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
         _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", hash));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", hash));
 
         for (var i = 0; i < PasswordAttemptsInteractor.FreeAttempts; i++)
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.ChangePasswordAsync(220, "wrong", "new password"));
 
         await Assert.ThrowsAsync<TooManyAttemptsException>(() => _interactor.ChangePasswordAsync(220, "old password", "new password"));
-        Assert.Equal(220, await _interactor.VerifyPasswordAsync("user", "old password", Ip));
+        Assert.Equal(new UserLogin(220), await _interactor.VerifyPasswordAsync("user", "old password", Ip));
     }
 
     [Theory]
@@ -214,7 +225,7 @@ public class AuthenticationInteractorTests
     public async Task LoginWithMagicCode_ValidCode_ReturnsTokenForUser()
     {
         _dataAccess.Setup(x => x.RedeemMagicCode("code")).ReturnsAsync(220);
-        _tokenIssuer.Setup(x => x.CreateAccessToken(220)).Returns(new AccessToken("token-for-220", TimeSpan.FromDays(7)));
+        _tokenIssuer.Setup(x => x.CreateAccessToken(new UserLogin(220))).Returns(new AccessToken("token-for-220", TimeSpan.FromDays(7)));
 
         var jwt = await _interactor.LoginWithMagicCodeAsync("code", Ip);
 
@@ -240,7 +251,7 @@ public class AuthenticationInteractorTests
     public async Task VerifyPassword_Failed_DoesNotLogUsername()
     {
         var log = new Mock<ILogger<AuthenticationInteractor>>();
-        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), log.Object);
+        var interactor = new AuthenticationInteractor(new AuthenticationInfo(Key, "issuer", "audience", Salt), _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), _tokenIssuer.Object, InMemoryPasswordAttempts.Interactor(), TestLogins.Interactor(), log.Object);
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => interactor.VerifyPasswordAsync("typed-by-mistake", "x", Ip));
 
@@ -270,7 +281,7 @@ public class AuthenticationInteractorTests
 
         await _interactor.ChangePasswordAsync(220, "old password", "nýtt lykilorð");
 
-        Assert.Equal(220, await _interactor.VerifyPasswordAsync("user", "nýtt lykilorð", Ip));
+        Assert.Equal(220, (await _interactor.VerifyPasswordAsync("user", "nýtt lykilorð", Ip)).UserID);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _interactor.VerifyPasswordAsync("user", "old password", Ip));
     }
 

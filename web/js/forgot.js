@@ -3,7 +3,7 @@ import { byId, returnPath, send, show, tooManyAttempts } from "./common.js";
 // From /login, the query lets the user go back and finish logging in to the app.
 // From a link that didn't work there is no login to finish, so go to the app, which starts a new one.
 const query = new URLSearchParams(location.search);
-const canFinishLogin = query.has("response_type") || query.get("next") === "password";
+const canFinishLogin = query.has("response_type") || ["password", "logout-all"].includes(query.get("next"));
 byId("back").querySelector("a").href = (!canFinishLogin && returnPath("return_uri")) || `/login${location.search}`;
 show("back");
 show("form");

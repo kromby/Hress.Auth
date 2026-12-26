@@ -13,50 +13,50 @@ namespace Ez.Hress.Auth.UnitTest.UseCases;
 public class SessionInteractorTests
 {
     private const string SessionKey = "session-key-session-key-session-key-0123456789";
-    private static SessionInteractor Create(string key = SessionKey, string issuer = "issuer", double days = 30) =>
-        new(new SessionInfo(key, issuer, TimeSpan.FromDays(days)), Mock.Of<ILogger<SessionInteractor>>());
+    private static SessionInteractor Create(string key = SessionKey, string issuer = "issuer", double days = 30, UserLoginInteractor? logins = null) =>
+        new(new SessionInfo(key, issuer, TimeSpan.FromDays(days)), logins ?? TestLogins.Interactor(), Mock.Of<ILogger<SessionInteractor>>());
 
     [Fact]
-    public void CreateSession_RoundTrips()
+    public async Task CreateSession_RoundTrips()
     {
         var interactor = Create();
-        Assert.Equal(220, interactor.GetUserID(interactor.CreateSession(220)));
+        Assert.Equal(220, (await interactor.GetLoginAsync(interactor.CreateSession(new UserLogin(220))))?.UserID);
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("garbage")]
-    public void GetUserID_Invalid_ReturnsNull(string? session)
+    public async Task GetLogin_Invalid_ReturnsNull(string? session)
     {
-        Assert.Null(Create().GetUserID(session));
+        Assert.Null((await Create().GetLoginAsync(session))?.UserID);
     }
 
     [Fact]
-    public void GetUserID_SignedWithOtherKey_ReturnsNull()
+    public async Task GetLogin_SignedWithOtherKey_ReturnsNull()
     {
         var other = Create(key: "another-session-key-another-session-key-0123");
-        Assert.Null(Create().GetUserID(other.CreateSession(220)));
+        Assert.Null((await Create().GetLoginAsync(other.CreateSession(new UserLogin(220))))?.UserID);
     }
 
     [Fact]
-    public void GetUserID_OtherIssuer_ReturnsNull()
+    public async Task GetLogin_OtherIssuer_ReturnsNull()
     {
-        Assert.Null(Create().GetUserID(Create(issuer: "someone-else").CreateSession(220)));
+        Assert.Null((await Create().GetLoginAsync(Create(issuer: "someone-else").CreateSession(new UserLogin(220))))?.UserID);
     }
 
     [Fact]
-    public void GetUserID_AccessTokenWithSameKey_IsNotASession()
+    public async Task GetLogin_AccessTokenWithSameKey_IsNotASession()
     {
         // An access token must never be accepted as a session, even if keys were (wrongly) shared.
         var accessTokens = new JwtTokenIssuer(new AuthenticationInfo(SessionKey, "issuer", "audience", "salt"));
-        Assert.Null(Create().GetUserID(accessTokens.CreateAccessToken(220).Value));
+        Assert.Null((await Create().GetLoginAsync(accessTokens.CreateAccessToken(new UserLogin(220)).Value))?.UserID);
     }
 
     [Theory]
     [InlineData(5, 220)]
     [InlineData(-5, null)]
-    public void GetUserID_ChecksExpiry(int minutesUntilExpiry, int? expected)
+    public async Task GetLogin_ChecksExpiry(int minutesUntilExpiry, int? expected)
     {
         var expires = DateTime.UtcNow.AddMinutes(minutesUntilExpiry);
         var session = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
@@ -64,13 +64,13 @@ public class SessionInteractorTests
             notBefore: expires.AddHours(-1), expires: expires,
             signingCredentials: new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(SessionKey)), SecurityAlgorithms.HmacSha256)));
 
-        Assert.Equal(expected, Create().GetUserID(session));
+        Assert.Equal(expected, (await Create().GetLoginAsync(session))?.UserID);
     }
 
     [Fact]
     public void CreateSession_InvalidUser_Throws()
     {
-        Assert.Throws<ArgumentException>(() => Create().CreateSession(0));
+        Assert.Throws<ArgumentException>(() => Create().CreateSession(new UserLogin(0)));
     }
 
     [Fact]

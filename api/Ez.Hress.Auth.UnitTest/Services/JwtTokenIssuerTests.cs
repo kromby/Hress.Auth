@@ -16,7 +16,7 @@ public class JwtTokenIssuerTests
     [Fact]
     public void CreateAccessToken_IsAcceptedByHressOrg()
     {
-        var principal = new JwtSecurityTokenHandler().ValidateToken(_issuer.CreateAccessToken(220).Value, new TokenValidationParameters
+        var principal = new JwtSecurityTokenHandler().ValidateToken(_issuer.CreateAccessToken(new UserLogin(220)).Value, new TokenValidationParameters
         {
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Key)),
@@ -31,7 +31,7 @@ public class JwtTokenIssuerTests
     [Fact]
     public void CreateAccessToken_ExpiresInSevenDays()
     {
-        var accessToken = _issuer.CreateAccessToken(220);
+        var accessToken = _issuer.CreateAccessToken(new UserLogin(220));
         var token = new JwtSecurityTokenHandler().ReadJwtToken(accessToken.Value);
 
         Assert.Equal(TimeSpan.FromDays(7), accessToken.Lifetime);
@@ -44,7 +44,7 @@ public class JwtTokenIssuerTests
     [InlineData(-1)]
     public void CreateAccessToken_InvalidUser_Throws(int userID)
     {
-        Assert.Throws<ArgumentException>(() => _issuer.CreateAccessToken(userID));
+        Assert.Throws<ArgumentException>(() => _issuer.CreateAccessToken(new UserLogin(userID)));
     }
 
     [Fact]

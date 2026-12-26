@@ -18,15 +18,16 @@ public class LoginFunctionsTests
     private const string ValidLogin = """{"username":"user","password":"password"}""";
 
     private readonly Mock<IAuthenticationDataAccess> _dataAccess = new();
-    private readonly SessionInteractor _sessions = new(new SessionInfo("session-key-session-key-session-key-0123456789", "issuer", TimeSpan.FromDays(30)), Mock.Of<ILogger<SessionInteractor>>());
+    private readonly SessionInteractor _sessions = TestLogins.Sessions();
     private readonly LoginFunctions _functions;
 
     public LoginFunctionsTests()
     {
         _dataAccess.Setup(x => x.GetUserByUsername("user")).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", "salt")));
+        _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", PasswordHasher.Hash("password", "salt")));
         _dataAccess.Setup(x => x.RedeemMagicCode("code")).ReturnsAsync(220);
         var info = new AuthenticationInfo(Key, "issuer", "audience", "salt");
-        var authentication = new AuthenticationInteractor(info, _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), new JwtTokenIssuer(info), InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
+        var authentication = new AuthenticationInteractor(info, _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), new JwtTokenIssuer(info), InMemoryPasswordAttempts.Interactor(), TestLogins.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
         _functions = new LoginFunctions(authentication, _sessions, new PublicSite("https://auth.example"), Mock.Of<ILogger<LoginFunctions>>());
     }
 
@@ -41,7 +42,7 @@ public class LoginFunctionsTests
         AssertNotCacheable(request);
         var parts = Assert.Single(request.HttpContext.Response.Headers.SetCookie)!.Split("; ");
         Assert.StartsWith("__Host-hress-session=", parts[0]);
-        Assert.Equal(220, _sessions.GetUserID(parts[0].Split('=', 2)[1]));
+        Assert.Equal(new UserLogin(220), await _sessions.GetLoginAsync(parts[0].Split('=', 2)[1]));
         // A __Host- cookie must be Secure, have Path=/ and no Domain, or browsers refuse it.
         Assert.Equal(["httponly", "max-age=2592000", "path=/", "samesite=lax", "secure"], parts.Skip(1).Select(p => p.ToLowerInvariant()).Order());
     }

@@ -20,6 +20,7 @@ internal class AuthorizationCodeTableEntity : ITableEntity
         CodeChallenge = code.CodeChallenge;
         UserID = code.UserID;
         Expires = code.Expires;
+        Stamp = code.Stamp;
     }
 
     public string PartitionKey { get; set; } = Partition;
@@ -32,6 +33,7 @@ internal class AuthorizationCodeTableEntity : ITableEntity
     public string CodeChallenge { get; set; } = string.Empty;
     public int UserID { get; set; }
     public DateTimeOffset Expires { get; set; }
+    public string? Stamp { get; set; }
 
-    public AuthorizationCode ToAuthorizationCode() => new(ClientID, RedirectUri, CodeChallenge, UserID, Expires);
+    public AuthorizationCode ToAuthorizationCode() => new(ClientID, RedirectUri, CodeChallenge, UserID, Expires, Stamp);
 }

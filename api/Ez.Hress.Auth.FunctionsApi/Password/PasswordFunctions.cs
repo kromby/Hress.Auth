@@ -29,7 +29,7 @@ public class PasswordFunctions
     }
 
     /// <summary>
-    /// Changes the logged-in user's password. Called by the auth app's own change-password page (#790) with its session cookie.
+    /// Changes the logged-in user's password and logs the user out everywhere else. Called by the auth app's own change-password page (#790) with its session cookie.
     /// Same-origin only, and no "options" trigger. Apps can't change passwords with an access token.
     /// </summary>
     [Function("password")]
@@ -44,8 +44,8 @@ public class PasswordFunctions
             return new StatusCodeResult(StatusCodes.Status403Forbidden);
         }
 
-        var userID = _sessionInteractor.GetUserID(req.Cookies[LoginFunctions.SessionCookieName]);
-        if (userID == null)
+        var login = await _sessionInteractor.GetLoginAsync(SessionCookie.Get(req));
+        if (login == null)
             return new UnauthorizedResult();
 
         if (!req.HasJsonContentType())
@@ -63,7 +63,8 @@ public class PasswordFunctions
 
         try
         {
-            await _authenticationInteractor.ChangePasswordAsync(userID.Value, body?.Password ?? string.Empty, body?.NewPassword ?? string.Empty);
+            var newLogin = await _authenticationInteractor.ChangePasswordAsync(login.UserID, body?.Password ?? string.Empty, body?.NewPassword ?? string.Empty);
+            SessionCookie.Set(req, _sessionInteractor.CreateSession(newLogin), _sessionInteractor.Lifetime);
             return new AcceptedResult();
         }
         catch (ArgumentException)

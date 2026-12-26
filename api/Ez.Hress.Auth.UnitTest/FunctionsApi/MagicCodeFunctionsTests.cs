@@ -16,10 +16,10 @@ public class MagicCodeFunctionsTests
     public MagicCodeFunctionsTests()
     {
         var validator = new Mock<ITokenValidator>();
-        validator.Setup(x => x.GetUserID("valid")).Returns(220);
+        validator.Setup(x => x.GetLogin("valid")).Returns(new UserLogin(220));
         var interactor = new AuthenticationInteractor(new AuthenticationInfo("token-key-token-key-token-key-0123456789", "issuer", "audience", "salt"),
-            _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), Mock.Of<ITokenIssuer>(), InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
-        _functions = new MagicCodeFunctions(interactor, validator.Object, Mock.Of<ILogger<MagicCodeFunctions>>());
+            _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), Mock.Of<ITokenIssuer>(), InMemoryPasswordAttempts.Interactor(), TestLogins.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
+        _functions = new MagicCodeFunctions(interactor, TestLogins.Interactor(validator: validator.Object), Mock.Of<ILogger<MagicCodeFunctions>>());
     }
 
     [Theory]

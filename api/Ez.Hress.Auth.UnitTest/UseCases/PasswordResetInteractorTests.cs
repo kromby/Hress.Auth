@@ -11,6 +11,7 @@ public class PasswordResetInteractorTests
 
     private readonly Mock<IAuthenticationDataAccess> _dataAccess = new();
     private readonly InMemoryPasswordResets _codes = new();
+    private readonly InMemoryLoginStamps _stamps = new();
     private readonly PasswordAttemptsInteractor _attempts;
     private readonly Mock<IEmailSender> _email = new();
     private readonly Mock<ILogger<PasswordResetInteractor>> _log = new();
@@ -28,7 +29,7 @@ public class PasswordResetInteractorTests
         _email.Setup(x => x.SendPasswordResetAsync(It.IsAny<PasswordResetRecipient>(), It.IsAny<string>()))
             .Callback((PasswordResetRecipient _, string link) => _links.Add(link)).Returns(Task.CompletedTask);
         _interactor = new PasswordResetInteractor(new AuthenticationInfo("token-key-token-key-token-key-0123456789", "issuer", "audience", "salt"),
-            _dataAccess.Object, _codes, _attempts, _email.Object, _clock, _log.Object);
+            _dataAccess.Object, _codes, _attempts, TestLogins.Interactor(_stamps), _email.Object, _clock, _log.Object);
     }
 
     [Theory]
@@ -123,7 +124,7 @@ public class PasswordResetInteractorTests
         attempts.SetupSequence(x => x.GetPasswordAttempts(It.IsAny<string>())).ReturnsAsync((PasswordAttempts?)null).ThrowsAsync(new InvalidOperationException());
         attempts.Setup(x => x.SavePasswordAttempts(It.IsAny<string>(), It.IsAny<PasswordAttempts>())).ReturnsAsync(true);
         var interactor = new PasswordResetInteractor(new AuthenticationInfo("token-key-token-key-token-key-0123456789", "issuer", "audience", "salt"),
-            _dataAccess.Object, _codes, InMemoryPasswordAttempts.Interactor(attempts.Object, _clock), _email.Object, _clock, _log.Object);
+            _dataAccess.Object, _codes, InMemoryPasswordAttempts.Interactor(attempts.Object, _clock), TestLogins.Interactor(), _email.Object, _clock, _log.Object);
 
         await interactor.RequestAsync("user", code => code);
 

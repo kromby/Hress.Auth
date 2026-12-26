@@ -18,25 +18,25 @@ public class OAuthFunctionsTests
     private const string Form = "grant_type=authorization_code&code=c&client_id=app&redirect_uri=https%3A%2F%2Fa.example%2Fcb&code_verifier=" + Verifier;
 
     private readonly Mock<IAuthorizationCodeDataAccess> _codes = new();
-    private readonly SessionInteractor _sessions = new(new SessionInfo("session-key-session-key-session-key-0123456789", "issuer", TimeSpan.FromDays(30)), Mock.Of<ILogger<SessionInteractor>>());
+    private readonly SessionInteractor _sessions = TestLogins.Sessions();
     private readonly OAuthFunctions _functions;
 
     public OAuthFunctionsTests()
     {
         var issuer = new Mock<ITokenIssuer>();
-        issuer.Setup(x => x.CreateAccessToken(220)).Returns(new AccessToken("jwt", TimeSpan.FromDays(7)));
+        issuer.Setup(x => x.CreateAccessToken(new UserLogin(220))).Returns(new AccessToken("jwt", TimeSpan.FromDays(7)));
         _codes.Setup(x => x.TakeAuthorizationCode(It.IsAny<string>()))
             .ReturnsAsync(new AuthorizationCode("app", "https://a.example/cb", Challenge, 220, DateTimeOffset.UtcNow.AddMinutes(1)));
         var registry = new OAuthClientRegistry([new OAuthClient("app", "App", ["https://a.example/cb"], ["https://a.example/"], ["https://a.example/profile"])]);
         _functions = new OAuthFunctions(
-            new OAuthInteractor(registry, _codes.Object, issuer.Object, TimeProvider.System, Mock.Of<ILogger<OAuthInteractor>>()),
+            new OAuthInteractor(registry, _codes.Object, issuer.Object, TestLogins.Interactor(), TimeProvider.System, Mock.Of<ILogger<OAuthInteractor>>()),
             _sessions, Mock.Of<ILogger<OAuthFunctions>>());
     }
 
     [Fact]
     public async Task RunAuthorize_WithSession_RedirectsToAppWithCode()
     {
-        var request = Authorize(Query, _sessions.CreateSession(220));
+        var request = Authorize(Query, _sessions.CreateSession(new UserLogin(220)));
 
         var result = Assert.IsType<RedirectResult>(await _functions.RunAuthorize(request));
 
@@ -65,7 +65,7 @@ public class OAuthFunctionsTests
     [InlineData(Query + "&redirect_uri=https%3A%2F%2Fevil.example")]
     public async Task RunAuthorize_UnknownClientOrRedirectUri_Returns400(string query)
     {
-        var result = Assert.IsType<ContentResult>(await _functions.RunAuthorize(Authorize(query, _sessions.CreateSession(220))));
+        var result = Assert.IsType<ContentResult>(await _functions.RunAuthorize(Authorize(query, _sessions.CreateSession(new UserLogin(220)))));
         Assert.Equal(400, result.StatusCode);
     }
 

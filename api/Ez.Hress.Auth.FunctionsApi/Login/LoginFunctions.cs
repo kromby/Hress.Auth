@@ -10,7 +10,6 @@ namespace Ez.Hress.Auth.FunctionsApi.Login;
 
 public class LoginFunctions
 {
-    internal const string SessionCookieName = "__Host-hress-session";
     private const string _class = nameof(LoginFunctions);
     private readonly AuthenticationInteractor _authenticationInteractor;
     private readonly SessionInteractor _sessionInteractor;
@@ -57,19 +56,8 @@ public class LoginFunctions
 
         try
         {
-            var userID = await _authenticationInteractor.VerifyPasswordAsync(body?.Username ?? string.Empty, body?.Password ?? string.Empty, RequestUtil.GetClientIp(req));
-            var session = _sessionInteractor.CreateSession(userID);
-
-            req.HttpContext.Response.Cookies.Append(SessionCookieName, session, new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.Lax,
-                Path = "/",
-                MaxAge = _sessionInteractor.Lifetime,
-                IsEssential = true,
-            });
-
+            var login = await _authenticationInteractor.VerifyPasswordAsync(body?.Username ?? string.Empty, body?.Password ?? string.Empty, RequestUtil.GetClientIp(req));
+            SessionCookie.Set(req, _sessionInteractor.CreateSession(login), _sessionInteractor.Lifetime);
             return new NoContentResult();
         }
         catch (ArgumentException)

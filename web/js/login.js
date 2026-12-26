@@ -3,11 +3,8 @@ import { byId, send, show, tooManyAttempts } from "./common.js";
 // Anyone can link here with any query. It only chooses between these fixed places on our own site,
 // and nothing from it is shown. /api/authorize checks the whole request again.
 const query = new URLSearchParams(location.search);
-const next = query.has("response_type")
-  ? `/api/authorize${location.search}`
-  : query.get("next") === "password"
-    ? `/password${location.search}`
-    : null;
+const page = ["password", "logout-all"].find((name) => !query.has("response_type") && query.get("next") === name);
+const next = query.has("response_type") ? `/api/authorize${location.search}` : page ? `/${page}${location.search}` : null;
 
 // The query comes along, so the user can come back and finish logging in to the app.
 byId("forgot").href = `/forgot${location.search}`;
@@ -22,7 +19,9 @@ const finish = () => {
 };
 
 const showForm = () => {
-  show("reason", !query.has("response_type") && query.get("next") === "password");
+  if (page) {
+    show(`reason-${page}`);
+  }
   show("form");
   byId("username").focus();
 };

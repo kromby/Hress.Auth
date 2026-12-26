@@ -29,7 +29,7 @@ public class PasswordResetFunctionsTests
         _email.SetupGet(x => x.IsSetUp).Returns(true);
         _email.Setup(x => x.SendPasswordResetAsync(User, It.IsAny<string>())).Callback((PasswordResetRecipient _, string link) => _link = link).Returns(Task.CompletedTask);
         var interactor = new PasswordResetInteractor(new AuthenticationInfo("token-key-token-key-token-key-0123456789", "issuer", "audience", "salt"),
-            _dataAccess.Object, new InMemoryPasswordResets(), InMemoryPasswordAttempts.Interactor(), _email.Object, TimeProvider.System, Mock.Of<ILogger<PasswordResetInteractor>>());
+            _dataAccess.Object, new InMemoryPasswordResets(), InMemoryPasswordAttempts.Interactor(), TestLogins.Interactor(), _email.Object, TimeProvider.System, Mock.Of<ILogger<PasswordResetInteractor>>());
         var clients = new OAuthClientRegistry([new OAuthClient("app", "App", ["https://app.example/callback"], [], ["https://app.example/profile"])]);
         _functions = new PasswordResetFunctions(interactor, clients, new PublicSite("https://auth.example"), _time, Mock.Of<ILogger<PasswordResetFunctions>>());
     }
