@@ -1,3 +1,4 @@
+using Azure.Communication.Email;
 using Ez.Hress.Auth.DataAccess;
 using Ez.Hress.Auth.Entities;
 using Ez.Hress.Auth.UseCases;
@@ -33,7 +34,7 @@ var host = new HostBuilder()
     {
         builder.UseMiddleware<CorsMiddleware>();
     })
-    .ConfigureServices(services =>
+    .ConfigureServices((context, services) =>
     {
         services.AddApplicationInsightsTelemetryWorkerService();
         services.ConfigureFunctionsApplicationInsights();
@@ -52,8 +53,26 @@ var host = new HostBuilder()
         services.AddSingleton<ITokenValidator, JwtTokenValidator>();
         services.AddSingleton<IPasswordAttemptsDataAccess, PasswordAttemptsTableAccess>();
         services.AddSingleton<PasswordAttemptsInteractor>();
+        services.AddSingleton<IPasswordResetDataAccess, PasswordResetTableAccess>();
+        services.AddSingleton<PasswordResetInteractor>();
         services.AddSingleton<AuthenticationInteractor>();
         services.AddSingleton<SessionInteractor>();
+
+        // Email. Local development only writes it to the log. Without the settings nothing is sent, but the rest of the API works.
+        var emailConnectionString = config["Ez.Hress.Auth.Email.ConnectionString"];
+        var emailFrom = config["Ez.Hress.Auth.Email.From"];
+        if (context.HostingEnvironment.IsDevelopment())
+            services.AddSingleton<IEmailSender, ConsoleEmailSender>();
+        else if (string.IsNullOrWhiteSpace(emailConnectionString) || string.IsNullOrWhiteSpace(emailFrom))
+            services.AddSingleton<IEmailSender, NoopEmailSender>();
+        else
+        {
+            // Someone is waiting for the page to answer, so give up soon.
+            var emailOptions = new EmailClientOptions();
+            emailOptions.Retry.MaxRetries = 1;
+            emailOptions.Retry.NetworkTimeout = TimeSpan.FromSeconds(10);
+            services.AddSingleton<IEmailSender>(_ => new AcsEmailSender(new EmailClient(emailConnectionString, emailOptions), emailFrom));
+        }
 
         // OAuth. The registry is read on first use, so a mistake in the setting stops OAuth but not the whole API.
         services.AddSingleton(_ => ClientSettings.ParseRegistry(config["Ez.Hress.Auth.Clients"]));

@@ -44,18 +44,37 @@ public class PasswordAttemptsInteractor
     /// </summary>
     /// <returns>Key for <see cref="ResetAsync"/>.</returns>
     /// <exception cref="TooManyAttemptsException">The password must not be checked.</exception>
-    public Task<string> CountLoginAsync(string username) => CountAsync($"login:{UsernameNormalizer.Normalize(username)}");
+    public Task<string> CountLoginAsync(string username) => CountAsync(LoginSubject(username));
 
     /// <summary>Same as <see cref="CountLoginAsync"/>, for the current password when changing it. A separate count, so guessing at login can't block it.</summary>
-    public Task<string> CountChangeAsync(int userID) => CountAsync($"change:{userID}");
+    public Task<string> CountChangeAsync(int userID) => CountAsync(ChangeSubject(userID));
+
+    /// <summary>Counts a request for a password link by the text typed, before the user is looked up. For existing and unknown users alike.</summary>
+    public Task CountResetRequestAsync(string usernameOrEmail) => CountAsync($"reset:{UsernameNormalizer.Normalize(usernameOrEmail)}");
+
+    /// <summary>Counts the password links sent to one user, however they were asked for.</summary>
+    public Task CountResetEmailAsync(int userID) => CountAsync($"reset-email:{userID}");
 
     /// <summary>Starts over after a correct password.</summary>
     public Task ResetAsync(string key) => _dataAccess.DeletePasswordAttempts(key);
 
+    /// <summary>Starts over after a new password was set with a link, so a user who had to wait can log in right away.</summary>
+    public async Task ResetUserAsync(string username, int userID)
+    {
+        await ResetAsync(Key(LoginSubject(username)));
+        await ResetAsync(Key(ChangeSubject(userID)));
+    }
+
+    private static string LoginSubject(string username) => $"login:{UsernameNormalizer.Normalize(username)}";
+
+    private static string ChangeSubject(int userID) => $"change:{userID}";
+
+    /// <summary>Keyed hash, never the typed text: people sometimes type their password in the username field.</summary>
+    private string Key(string subject) => Convert.ToHexString(HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes(subject)));
+
     private async Task<string> CountAsync(string subject)
     {
-        // Keyed hash, never the typed text: people sometimes type their password in the username field.
-        var key = Convert.ToHexString(HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes(subject)));
+        var key = Key(subject);
 
         for (var i = 0; i < MaximumTries; i++)
         {

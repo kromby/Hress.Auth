@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="is">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nýtt lykilorð | Hress</title>
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/site.css">
+  <script type="module" src="/js/reset.js"></script>
+</head>
+<body>
+  <main>
+    <header class="brand">
+      <img src="/images/logo.png" alt="" width="72" height="72">
+      <div>
+        <p class="name">Hress.Org</p>
+        <p>þar sem hressleikinn býr</p>
+      </div>
+    </header>
+    <section>
+      <h1>Nýtt lykilorð</h1>
+      <noscript><p>Kveikja þarf á JavaScript í vafranum til að nota þessa síðu.</p></noscript>
+      <form id="form" method="post" action="/api/password/reset" hidden>
+        <label for="newPassword">Nýtt lykilorð</label>
+        <input id="newPassword" name="newPassword" type="password" autocomplete="new-password" minlength="8" aria-describedby="hint" required>
+        <p id="hint" class="hint">Að minnsta kosti 8 stafir.</p>
+        <label for="confirmPassword">Staðfestu nýja lykilorðið</label>
+        <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>
+        <button type="submit">Vista nýtt lykilorð</button>
+        <p id="message" class="message" role="alert"></p>
+      </form>
+      <div id="invalid" tabindex="-1" hidden>
+        <p>Þessi hlekkur virkar ekki. Hann gæti verið útrunninn, þegar notaður eða þú fengið nýrri hlekk.</p>
+        <p><a id="again" href="/forgot">Fá nýjan hlekk</a></p>
+      </div>
+      <div id="done" tabindex="-1" hidden>
+        <p>Nýja lykilorðið hefur verið vistað.</p>
+        <p><a id="continue" href="/login">Skrá mig inn</a></p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

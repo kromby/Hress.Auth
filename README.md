@@ -15,6 +15,8 @@ Authentication service for Hress.Org and other Hress apps: hosted login, OAuth 2
 | `POST /api/authenticate` `{ code }` | Hress.Org SPA `/login/magic` (**legacy**) | Exchanges a one-use magic code from the old site for an access token. Not for new apps |
 | `POST /api/authenticate/magic` | Hress.Org SPA, `?legacy=true` links (**legacy**) | With `X-Custom-Authorization: token <access token>`: returns a magic code, valid for 60 seconds, that logs the user in on the old site. The old site does not mark codes as used, so there the code works until it expires. 401 without a valid token |
 | `PUT /api/password` `{ password, newPassword }` (JSON) | the auth app's own change-password page only (same origin) | Changes the logged-in user's password (session cookie). Returns 202. 400 if the new password is shorter than 8 characters, 401 with `{ "error": "wrong_password" }` on a wrong current password, 401 with no body when not logged in, 429 after too many wrong passwords, 403 cross-site |
+| `POST /api/password/forgot` `{ user, client_id }` (JSON) | the auth app's own forgot-password page only (same origin) | Sends a password link by email, see below. 202 whether or not the user exists, 429 after too many requests, 403 cross-site |
+| `POST /api/password/reset` `{ code, newPassword }` (JSON) | the auth app's own reset page only (same origin) | Sets a new password with the code from the link. 204, no login. 400 with `{ "error": "invalid_code" }` when the link doesn't work, 400 with no body if the password is shorter than 8 characters, 403 cross-site |
 
 Access tokens: HS256 JWT, `sub` = user id, 7 days, same format Hress.Org issued.
 
@@ -29,6 +31,20 @@ Access tokens: HS256 JWT, `sub` = user id, 7 days, same format Hress.Org issued.
 - **If Table Storage is unavailable, no password is checked** and login fails. Without the count, guessing would be unlimited, and the OAuth flow needs the same storage anyway.
 - Not covered: trying one password on many usernames. A limit per IP address needs a header that callers can't set, and that hasn't been confirmed on Static Web Apps.
 - Someone who keeps guessing can keep a user from logging in while it lasts, but not end sessions that are already active.
+
+### Forgotten password
+
+The user types a username or email address on `/forgot` and gets a link to `/reset` by email. Email addresses come from `upf_Communication` (type 82), where the old site keeps them. Several users with the same address each get their own email.
+
+- The link works once, for 30 minutes. A newer link, or changing the password, cancels it. Only a SHA-256 hash of the code is stored, one row per user in the `PasswordResets` table (created on first use).
+- The code comes after `#` in the address, so it doesn't reach server logs. Opening the link doesn't use it up, because mail scanners do that. The address is built from `Ez.Hress.Auth.PublicOrigin`, never from the request.
+- The answer doesn't show whether the user exists: it is the same text, takes at least 3 seconds, and a failure to send is only logged.
+- Requests are limited like password guesses, by the text typed and by user. The limit per user is only logged.
+- Locked and deleted users (`adm_User.IsLocked`, `Deleted`) get no link.
+- Setting a new password starts the count of wrong passwords over, and sends an email saying the password was changed. **It doesn't end logins that are already active** (kromby/Hress.Org#824).
+- Only `ApiPassword` changes, not the old site's own password.
+
+Email goes through Azure Communication Services (`IEmailSender`). In local development it is written to the log instead. Without the email settings `/forgot` answers with an error, and everything else works. There is no limit of our own on the total number of emails: Azure allows 100 an hour.
 
 ### OAuth 2.0 authorization code + PKCE
 
@@ -61,6 +77,8 @@ An app's origin must also be in `Ez.Hress.Auth.AllowedOrigins`, or its browser c
 |---|---|---|
 | `/login` | the `/api/authorize` query, which sends people here | Login form, then back to `/api/authorize` |
 | `/password` | `client_id`, `return_uri` (optional) | Change password. Asks for login first when needed. Links back to the app |
+| `/forgot` | the query from `/login` (optional) | Sends a password link by email. Links back to `/login` with the same query |
+| `/reset` | `client_id`, `return_uri` (optional), code after `#` | Sets a new password, then links to the app |
 | `/logout` | `client_id`, `post_logout_redirect_uri` (optional) | Ends the session, then goes back to the app. Tokens the app already has stay valid until they expire |
 
 `/logout` works without asking, so an app's log-out link takes one click. The trade-off: a link on another site can log someone out too. That is a nuisance, but exposes nothing.
@@ -84,10 +102,11 @@ One Azure Static Web App (Free plan) serves the pages and the managed Functions 
 | Resource | Name |
 |---|---|
 | Static Web App | `ez-stapp-hressauth` (ez-rg-hressorg, West Europe) |
-| Storage (OAuth codes and password attempts, Table Storage) | `ezsthressauth` |
+| Storage (OAuth codes, password attempts and password links, Table Storage) | `ezsthressauth` |
+| Email | `ez-acs-hressauth`, `ez-ecs-hressauth` (Azure Communication Services) |
 | Application Insights | `ez-appi-hressauth` |
 
-Same SQL database as Hress.Org (`adm_User`, `adm_MagicCode`).
+Same SQL database as Hress.Org (`adm_User`, `adm_MagicCode`, `upf_Communication`).
 
 ## Settings
 
@@ -96,14 +115,16 @@ App settings on the Static Web App (Environment variables). Local: copy `api/Ez.
 | Setting | Purpose |
 |---|---|
 | `Ez.Hress.Auth.AllowedOrigins` | Comma-separated origins allowed to call the API from a browser, matched exactly |
-| `Ez.Hress.Auth.PublicOrigin` | The auth app's own address (e.g. `https://auth.example`). `POST /api/login` compares `Origin` with it when a browser doesn't send `Sec-Fetch-Site`. Update it when adding a custom domain |
-| `Ez.Hress.Auth.Storage.ConnectionString` | Table Storage for OAuth authorization codes and the password attempt count |
+| `Ez.Hress.Auth.PublicOrigin` | The auth app's own address (e.g. `https://auth.example`). `POST /api/login` compares `Origin` with it when a browser doesn't send `Sec-Fetch-Site`. Links in emails start with it. Update it when adding a custom domain |
+| `Ez.Hress.Auth.Storage.ConnectionString` | Table Storage for OAuth authorization codes, the password attempt count and password links |
 | `Ez.Hress.Database.ConnectionString` | Hress SQL database |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING` | Telemetry |
 | `Ez.Hress.Auth.{Key,Issuer,Audience}` | Token signing (#783). The key must be at least 32 bytes. New key, so tokens from Hress.Org stop working at switch-over |
 | `Ez.Hress.Auth.Salt` | Password hashing salt. **Must equal Hress.Org's current salt**, or existing passwords stop matching |
 | `Ez.Hress.Auth.SessionKey` | Signs the auth app's own login session cookie (`__Host-hress-session`), and the key for the password attempt count is derived from it. Separate from the token key |
 | `Ez.Hress.Auth.SessionDays` | Session lifetime in days (default 30) |
+| `Ez.Hress.Auth.Email.ConnectionString` | Azure Communication Services, for password links |
+| `Ez.Hress.Auth.Email.From` | Sender address, from a domain connected to that service |
 | `Ez.Hress.Auth.Clients` | OAuth client registry, a JSON array (see above) |
 
 Secrets never go in the repo.

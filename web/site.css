@@ -25,6 +25,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 a { color: var(--brown); }
 .hint { margin: -12px 0 20px; font-size: 0.9rem; }
 .message { margin: 16px 0 0; font-weight: 700; color: var(--error); }
+.forgot { margin: 16px 0 0; text-align: center; }
 .message:empty { display: none; }
 form + p, #back { margin-top: 16px; }
 [hidden] { display: none !important; }
