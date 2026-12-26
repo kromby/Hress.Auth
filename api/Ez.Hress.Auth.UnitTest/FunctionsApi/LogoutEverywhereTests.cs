@@ -25,6 +25,7 @@ public class LogoutEverywhereTests
         [221] = new(221, "other", PasswordHasher.Hash("old password", "salt")),
     };
     private readonly Mock<IAuthenticationDataAccess> _dataAccess = new();
+    private readonly Dictionary<string, int> _magicCodes = [];
     private readonly InMemoryLoginStamps _stamps = new();
     private readonly LoginFunctions _login;
     private readonly SessionFunctions _session;
@@ -41,7 +42,9 @@ public class LogoutEverywhereTests
         _dataAccess.Setup(x => x.GetUserByID(It.IsAny<int>())).ReturnsAsync((int id) => _users.GetValueOrDefault(id));
         _dataAccess.Setup(x => x.SavePassword(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync((int id, string _, string hash) => Save(id, hash));
         _dataAccess.Setup(x => x.ResetPassword(It.IsAny<int>(), It.IsAny<string>())).ReturnsAsync((int id, string hash) => Save(id, hash));
-        _dataAccess.Setup(x => x.RedeemMagicCode("code")).ReturnsAsync(220);
+        _dataAccess.Setup(x => x.SaveMagicCode(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<TimeSpan>())).Callback((int id, string code, TimeSpan _) => _magicCodes[code] = id).Returns(Task.CompletedTask);
+        _dataAccess.Setup(x => x.RedeemMagicCode(It.IsAny<string>())).ReturnsAsync((string code) => _magicCodes.Remove(code, out var id) ? id : 0);
+        _dataAccess.Setup(x => x.CancelMagicCodes(It.IsAny<int>())).Callback((int id) => { foreach (var code in _magicCodes.Where(c => c.Value == id).ToList()) _magicCodes.Remove(code.Key); }).Returns(Task.CompletedTask);
         var recipient = new PasswordResetRecipient(220, "user", "user@example.com");
         _dataAccess.Setup(x => x.GetPasswordResetRecipients("user")).ReturnsAsync([recipient]);
         _dataAccess.Setup(x => x.GetPasswordResetRecipient(220)).ReturnsAsync(recipient);
@@ -115,6 +118,30 @@ public class LogoutEverywhereTests
 
         Assert.Empty(_stamps.Rows);
         await AssertWorksAsync(session, await TokenAsync(session));
+    }
+
+    [Fact]
+    public async Task LogoutAll_UnusedMagicCode_IsCancelled_ButNotThoseOfOthers()
+    {
+        var session = await LoginAsync();
+        var code = await MagicCodeAsync(await TokenAsync(session));
+        var otherCode = await MagicCodeAsync(await TokenAsync(await LoginAsync("other")));
+
+        await _session.RunLogoutAll(Request(session: session));
+
+        Assert.IsType<UnauthorizedResult>(await _login.RunAuthenticate(Request($$"""{"code":"{{code}}"}""")));
+        Assert.IsType<OkObjectResult>(await _login.RunAuthenticate(Request($$"""{"code":"{{otherCode}}"}""")));
+    }
+
+    [Fact]
+    public async Task LogoutAll_WhileMagicCodeIsMade_GivesNoCode()
+    {
+        var session = await LoginAsync();
+        var token = await TokenAsync(session);
+        // Everything is ended after the token was checked, and right before the code is saved.
+        _dataAccess.Setup(x => x.SaveMagicCode(220, It.IsAny<string>(), It.IsAny<TimeSpan>())).Returns(() => _session.RunLogoutAll(Request(session: session)));
+
+        Assert.IsType<UnauthorizedResult>(await _magic.RunCreate(WithToken(token)));
     }
 
     [Fact]
@@ -238,12 +265,13 @@ public class LogoutEverywhereTests
         var session = await LoginAsync();
         var token = await TokenAsync(session);
         var code = await CodeAsync(session);
+        var magicCode = await MagicCodeAsync(token);
         _users.Remove(220);
 
         await AssertEndedAsync(session, token);
         Assert.IsType<BadRequestObjectResult>(await RedeemAsync(code));
         Assert.IsType<UnauthorizedResult>(await _login.RunLogin(LoginRequest("user", "old password")));
-        Assert.IsType<UnauthorizedResult>(await _login.RunAuthenticate(Request("""{"code":"code"}""")));
+        Assert.IsType<UnauthorizedResult>(await _login.RunAuthenticate(Request($$"""{"code":"{{magicCode}}"}""")));
     }
 
     [Fact]
@@ -308,6 +336,8 @@ public class LogoutEverywhereTests
         Assert.False(await IsActiveAsync($"token={token}"));
         Assert.IsType<UnauthorizedResult>(await _magic.RunCreate(WithToken(token)));
     }
+
+    private async Task<string> MagicCodeAsync(string token) => Assert.IsType<string>(Assert.IsType<OkObjectResult>(await _magic.RunCreate(WithToken(token))).Value);
 
     private static HttpRequest LoginRequest(string username, string password) => Request($$"""{"username":"{{username}}","password":"{{password}}"}""");
 

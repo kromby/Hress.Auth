@@ -58,6 +58,22 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
         return result is null or DBNull ? 0 : Convert.ToInt32(result, System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    public async Task CancelMagicCodes(int userID)
+    {
+        const string sql = @"UPDATE adm_MagicCode
+                        SET     DeletedBy = InsertedBy
+                        WHERE   InsertedBy = @userID
+                            AND Deleted > GetDate()
+                            AND DeletedBy IS NULL";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@userID", userID);
+
+        _ = await command.ExecuteNonQueryAsync();
+    }
+
     public async Task SaveLoginInformation(int userID, string ipAddress)
     {
         const string sql = @"UPDATE adm_User

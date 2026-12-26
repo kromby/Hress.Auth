@@ -27,5 +27,8 @@ public interface IAuthenticationDataAccess
     /// <summary>Marks a valid, unexpired magic code as used and returns its user id. Returns 0 when the code is unknown, expired or already used.</summary>
     Task<int> RedeemMagicCode(string code);
 
+    /// <summary>Makes the user's unused magic codes worthless.</summary>
+    Task CancelMagicCodes(int userID);
+
     Task SaveLoginInformation(int userID, string ipAddress);
 }

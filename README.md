@@ -28,11 +28,12 @@ Each user can have a **login stamp**: a random value in the `LoginStamps` table 
 
 - `/logout-all`, changing the password and setting a forgotten one save a new stamp. Normal log out only ends the session in that browser.
 - Password changes save it before and after the password. The first one makes sure that logins can be ended before anything changes. The second catches a login with the old password from in between.
+- Unused magic codes (hand-over to and from the old site) carry no stamp, so they are cancelled at the same time.
 - A user without a row, and logins from before this existed, have no stamp and match each other.
 - Locked and deleted users (`adm_User.IsLocked`, `Deleted`) can't log in, and logins they already have stop working.
 - **Apps must ask.** An access token is still correctly signed after its login has ended. An app's API has to call `/api/introspect`, and may cache the answer for a short time. Hress.Org caches it for a minute.
 - If Table Storage or the database is down, the auth service refuses to continue. An app decides for itself what to do when it gets no answer.
-- Not covered: the old site's own login, and push notifications an app has already set up on a device.
+- Not covered: the old site's own login, **which can also give a new login to Hress.Org** through a magic code (its link to Harðhausar), and push notifications an app has already set up on a device.
 
 ### Limit on password guesses
 

@@ -40,7 +40,9 @@ public class MagicCodeFunctions
 
         try
         {
-            return new OkObjectResult(await _authenticationInteractor.CreateMagicCodeAsync(login.UserID));
+            var code = await _authenticationInteractor.CreateMagicCodeAsync(login.UserID);
+            // Again: if the login was ended just now, this code may have been saved after the unused ones were cancelled.
+            return await _userLogins.CheckAsync(login) == null ? new UnauthorizedResult() : new OkObjectResult(code);
         }
         catch (Exception ex)
         {

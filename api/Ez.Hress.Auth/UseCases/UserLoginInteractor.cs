@@ -55,6 +55,8 @@ public class UserLoginInteractor
 
         var stamp = RandomNumberGenerator.GetHexString(32, lowercase: true);
         await _stamps.SaveLoginStamp(userID, stamp);
+        // They carry no stamp, so an unused one would give a new login. After the stamp: no new ones can be made from an ended login.
+        await _dataAccess.CancelMagicCodes(userID);
         _log.LogInformation("[{Class}.{Method}] All logins of user {UserID} ended.", _class, nameof(EndAllAsync), userID);
         return new UserLogin(userID, stamp);
     }
