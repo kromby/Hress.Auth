@@ -42,7 +42,7 @@ public class OAuthFunctions
             Single(query["code_challenge"]),
             Single(query["code_challenge_method"]));
 
-        var result = await _oauthInteractor.AuthorizeAsync(request, _sessionInteractor.GetUserID(req.Cookies[LoginFunctions.SessionCookieName]));
+        var result = await _oauthInteractor.AuthorizeAsync(request, await _sessionInteractor.GetLoginAsync(SessionCookie.Get(req)));
 
         return result.Outcome switch
         {

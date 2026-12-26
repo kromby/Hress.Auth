@@ -10,21 +10,22 @@ namespace Ez.Hress.Auth.FunctionsApi.Login;
 public class SessionFunctions
 {
     private const string _class = nameof(SessionFunctions);
-    private const string LoggedOut = "logged-out";
     private readonly SessionInteractor _sessionInteractor;
+    private readonly UserLoginInteractor _userLogins;
     private readonly PublicSite _publicSite;
     private readonly ILogger<SessionFunctions> _log;
 
-    public SessionFunctions(SessionInteractor sessionInteractor, PublicSite publicSite, ILogger<SessionFunctions> log)
+    public SessionFunctions(SessionInteractor sessionInteractor, UserLoginInteractor userLogins, PublicSite publicSite, ILogger<SessionFunctions> log)
     {
         _sessionInteractor = sessionInteractor;
+        _userLogins = userLogins;
         _publicSite = publicSite;
         _log = log;
     }
 
     /// <summary>204 when the browser has a valid session, otherwise 401. Says nothing about who is logged in, and other sites get 403 either way.</summary>
     [Function("session")]
-    public IActionResult RunCheck([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "session")] HttpRequest req)
+    public async Task<IActionResult> RunCheck([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "session")] HttpRequest req)
     {
         RequestUtil.DisableCaching(req);
 
@@ -34,12 +35,12 @@ public class SessionFunctions
             return new StatusCodeResult(StatusCodes.Status403Forbidden);
         }
 
-        return _sessionInteractor.GetUserID(req.Cookies[LoginFunctions.SessionCookieName]) == null ? new UnauthorizedResult() : new NoContentResult();
+        return await _sessionInteractor.GetLoginAsync(SessionCookie.Get(req)) == null ? new UnauthorizedResult() : new NoContentResult();
     }
 
     /// <summary>
     /// Ends the session in this browser, so the next login asks for the password. Called by the auth app's log-out page.
-    /// Access tokens the apps already have stay valid until they expire.
+    /// Other browsers, and access tokens the apps already have, are not affected. <see cref="RunLogoutAll"/> ends those too.
     /// </summary>
     [Function("logout")]
     public IActionResult RunLogout([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "logout")] HttpRequest req)
@@ -52,17 +53,41 @@ public class SessionFunctions
             return new StatusCodeResult(StatusCodes.Status403Forbidden);
         }
 
-        // Overwrite the cookie instead of deleting it: the live Static Web App drops the header that Cookies.Delete sends,
-        // so the session survived. Same attributes as at login: browsers ignore a __Host- cookie without Secure and Path=/.
-        req.HttpContext.Response.Cookies.Append(LoginFunctions.SessionCookieName, LoggedOut, new CookieOptions
+        SessionCookie.End(req);
+        return new NoContentResult();
+    }
+
+    /// <summary>
+    /// Ends all the user's logins: in every browser, and the access tokens in every app that asks <see cref="OAuth.IntrospectFunctions"/>.
+    /// 401 without a session. Only behind a button on our own page, never by opening a link.
+    /// </summary>
+    [Function("logoutAll")]
+    public async Task<IActionResult> RunLogoutAll([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "logout/all")] HttpRequest req)
+    {
+        const string method = nameof(RunLogoutAll);
+        RequestUtil.DisableCaching(req);
+
+        if (!RequestUtil.IsOwnSiteOrNonBrowser(req, _publicSite))
         {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.Lax,
-            Path = "/",
-            MaxAge = TimeSpan.FromMinutes(1),
-            IsEssential = true,
-        });
+            _log.LogWarning("[{Class}.{Method}] Cross-site attempt from '{Origin}' refused.", _class, method, req.Headers.Origin.ToString());
+            return new StatusCodeResult(StatusCodes.Status403Forbidden);
+        }
+
+        try
+        {
+            var login = await _sessionInteractor.GetLoginAsync(SessionCookie.Get(req));
+            if (login == null)
+                return new UnauthorizedResult();
+
+            await _userLogins.EndAllAsync(login.UserID);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "[{Class}.{Method}] Unhandled error", _class, method);
+            throw;
+        }
+
+        SessionCookie.End(req);
         return new NoContentResult();
     }
 }

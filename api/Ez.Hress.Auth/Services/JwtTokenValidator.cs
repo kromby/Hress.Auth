@@ -35,7 +35,7 @@ public class JwtTokenValidator : ITokenValidator
         _log = log;
     }
 
-    public int? GetUserID(string? token)
+    public UserLogin? GetLogin(string? token)
     {
         if (string.IsNullOrWhiteSpace(token))
             return null;
@@ -44,11 +44,13 @@ public class JwtTokenValidator : ITokenValidator
         {
             var principal = new JwtSecurityTokenHandler { MapInboundClaims = false }.ValidateToken(token, _parameters, out _);
             var sub = principal.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-            return int.TryParse(sub, NumberStyles.Integer, CultureInfo.InvariantCulture, out var userID) && userID > 0 ? userID : null;
+            return int.TryParse(sub, NumberStyles.Integer, CultureInfo.InvariantCulture, out var userID) && userID > 0
+                ? new UserLogin(userID, principal.FindFirst(UserLogin.StampClaim)?.Value)
+                : null;
         }
         catch (Exception ex) when (ex is SecurityTokenException or ArgumentException)
         {
-            _log.LogInformation("[{Class}.{Method}] Token is not valid: {Reason}", _class, nameof(GetUserID), ex.GetType().Name);
+            _log.LogInformation("[{Class}.{Method}] Token is not valid: {Reason}", _class, nameof(GetLogin), ex.GetType().Name);
             return null;
         }
     }

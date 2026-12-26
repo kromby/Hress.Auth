@@ -14,11 +14,26 @@ Authentication service for Hress.Org and other Hress apps: hosted login, OAuth 2
 | `POST /api/login` `{ username, password }` (JSON) | the auth app's own login page only (same origin) | Checks the password and sets the `__Host-hress-session` cookie (HttpOnly, Secure, SameSite=Lax). Returns 204, **no token**. 401 on wrong credentials, 429 after too many, 403 cross-site, 415 if not JSON |
 | `POST /api/authenticate` `{ code }` | Hress.Org SPA `/login/magic` (**legacy**) | Exchanges a one-use magic code from the old site for an access token. Not for new apps |
 | `POST /api/authenticate/magic` | Hress.Org SPA, `?legacy=true` links (**legacy**) | With `X-Custom-Authorization: token <access token>`: returns a magic code, valid for 60 seconds, that logs the user in on the old site. The old site does not mark codes as used, so there the code works until it expires. 401 without a valid token |
-| `PUT /api/password` `{ password, newPassword }` (JSON) | the auth app's own change-password page only (same origin) | Changes the logged-in user's password (session cookie). Returns 202. 400 if the new password is shorter than 8 characters, 401 with `{ "error": "wrong_password" }` on a wrong current password, 401 with no body when not logged in, 429 after too many wrong passwords, 403 cross-site |
+| `PUT /api/password` `{ password, newPassword }` (JSON) | the auth app's own change-password page only (same origin) | Changes the logged-in user's password (session cookie), ends all the user's logins and gives this browser a new session. Returns 202. 400 if the new password is shorter than 8 characters, 401 with `{ "error": "wrong_password" }` on a wrong current password, 401 with no body when not logged in, 429 after too many wrong passwords, 403 cross-site |
 | `POST /api/password/forgot` `{ user, client_id }` (JSON) | the auth app's own forgot-password page only (same origin) | Sends a password link by email, see below. 202 whether or not the user exists, 429 after too many requests, 403 cross-site |
-| `POST /api/password/reset` `{ code, newPassword }` (JSON) | the auth app's own reset page only (same origin) | Sets a new password with the code from the link. 204, no login. 400 with `{ "error": "invalid_code" }` when the link doesn't work, 400 with no body if the password is shorter than 8 characters, 403 cross-site |
+| `POST /api/password/reset` `{ code, newPassword }` (JSON) | the auth app's own reset page only (same origin) | Sets a new password with the code from the link and ends all the user's logins. 204, no login. 400 with `{ "error": "invalid_code" }` when the link doesn't work, 400 with no body if the password is shorter than 8 characters, 403 cross-site |
+| `POST /api/logout/all` | the auth app's own `/logout-all` page only (same origin) | Ends all the user's logins, see below. 204, 401 without a session, 403 cross-site |
+| `POST /api/introspect` `token=…` (form) | APIs of apps, server to server | `{ "active": true }` if the access token is valid and its login hasn't been ended, otherwise `false` (RFC 7662, without caller authentication and with no other fields). An error means the check couldn't be made |
 
 Access tokens: HS256 JWT, `sub` = user id, 7 days, same format Hress.Org issued.
+
+### Ending logins
+
+Each user can have a **login stamp**: a random value in the `LoginStamps` table (created on first use), one row per user. Sessions, authorization codes and access tokens carry the stamp from the login they came from, and work only while it is still the user's stamp. A new stamp ends all of them at once. There are no times to compare, so clocks don't matter and logging in again works right away.
+
+- `/logout-all`, changing the password and setting a forgotten one save a new stamp. Normal log out only ends the session in that browser.
+- Password changes save it before and after the password. The first one makes sure that logins can be ended before anything changes. The second catches a login with the old password from in between.
+- Unused magic codes (hand-over to and from the old site) carry no stamp, so they are cancelled at the same time.
+- A user without a row, and logins from before this existed, have no stamp and match each other.
+- Locked and deleted users (`adm_User.IsLocked`, `Deleted`) can't log in, and logins they already have stop working.
+- **Apps must ask.** An access token is still correctly signed after its login has ended. An app's API has to call `/api/introspect`, and may cache the answer for a short time. Hress.Org caches it for a minute.
+- If Table Storage or the database is down, the auth service refuses to continue. An app decides for itself what to do when it gets no answer.
+- Not covered: the old site's own login, **which can also give a new login to Hress.Org** through a magic code (its link to Harðhausar), and push notifications an app has already set up on a device.
 
 ### Limit on password guesses
 
@@ -41,7 +56,7 @@ The user types a username or email address on `/forgot` and gets a link to `/res
 - The answer doesn't show whether the user exists: it is the same text, takes at least 3 seconds, and a failure to send is only logged.
 - Requests are limited like password guesses, by the text typed and by user. The limit per user is only logged.
 - Locked and deleted users (`adm_User.IsLocked`, `Deleted`) get no link.
-- Setting a new password starts the count of wrong passwords over, and sends an email saying the password was changed. **It doesn't end logins that are already active** (kromby/Hress.Org#824).
+- Setting a new password starts the count of wrong passwords over, and sends an email saying the password was changed. It also ends all the user's logins.
 - Only `ApiPassword` changes, not the old site's own password.
 
 Email goes through Azure Communication Services (`IEmailSender`). In local development it is written to the log instead. Without the email settings `/forgot` answers with an error, and everything else works. There is no limit of our own on the total number of emails: Azure allows 100 an hour.
@@ -79,7 +94,8 @@ An app's origin must also be in `Ez.Hress.Auth.AllowedOrigins`, or its browser c
 | `/password` | `client_id`, `return_uri` (optional) | Change password. Asks for login first when needed. Links back to the app |
 | `/forgot` | the query from `/login` (optional) | Sends a password link by email. Links back to `/login` with the same query |
 | `/reset` | `client_id`, `return_uri` (optional), code after `#` | Sets a new password, then links to the app |
-| `/logout` | `client_id`, `post_logout_redirect_uri` (optional) | Ends the session, then goes back to the app. Tokens the app already has stay valid until they expire |
+| `/logout` | `client_id`, `post_logout_redirect_uri` (optional) | Ends the session in this browser, then goes back to the app. Tokens the app already has stay valid until they expire |
+| `/logout-all` | `client_id`, `return_uri` (optional) | Button that ends all the user's logins. Asks for login first when needed. Links back to the app |
 
 `/logout` works without asking, so an app's log-out link takes one click. The trade-off: a link on another site can log someone out too. That is a nuisance, but exposes nothing.
 
@@ -102,7 +118,7 @@ One Azure Static Web App (Free plan) serves the pages and the managed Functions 
 | Resource | Name |
 |---|---|
 | Static Web App | `ez-stapp-hressauth` (ez-rg-hressorg, West Europe) |
-| Storage (OAuth codes, password attempts and password links, Table Storage) | `ezsthressauth` |
+| Storage (OAuth codes, password attempts, password links and login stamps, Table Storage) | `ezsthressauth` |
 | Email | `ez-acs-hressauth`, `ez-ecs-hressauth` (Azure Communication Services) |
 | Application Insights | `ez-appi-hressauth` |
 
@@ -116,7 +132,7 @@ App settings on the Static Web App (Environment variables). Local: copy `api/Ez.
 |---|---|
 | `Ez.Hress.Auth.AllowedOrigins` | Comma-separated origins allowed to call the API from a browser, matched exactly |
 | `Ez.Hress.Auth.PublicOrigin` | The auth app's own address (e.g. `https://auth.example`). `POST /api/login` compares `Origin` with it when a browser doesn't send `Sec-Fetch-Site`. Links in emails start with it. Update it when adding a custom domain |
-| `Ez.Hress.Auth.Storage.ConnectionString` | Table Storage for OAuth authorization codes, the password attempt count and password links |
+| `Ez.Hress.Auth.Storage.ConnectionString` | Table Storage for OAuth authorization codes, the password attempt count, password links and login stamps |
 | `Ez.Hress.Database.ConnectionString` | Hress SQL database |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING` | Telemetry |
 | `Ez.Hress.Auth.{Key,Issuer,Audience}` | Token signing (#783). The key must be at least 32 bytes. New key, so tokens from Hress.Org stop working at switch-over |

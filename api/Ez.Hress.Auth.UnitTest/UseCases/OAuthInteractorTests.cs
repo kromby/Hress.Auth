@@ -13,6 +13,7 @@ public class OAuthInteractorTests
     private const string Callback = "https://www.hress.org/login/callback";
 
     private readonly FakeCodes _codes = new();
+    private readonly InMemoryLoginStamps _stamps = new();
     private readonly FakeTime _time = new();
     private readonly OAuthInteractor _interactor;
 
@@ -23,8 +24,8 @@ public class OAuthInteractorTests
             new OAuthClient("other", "Other", ["https://other.example/cb", Callback], []),
         ]);
         var issuer = new Mock<ITokenIssuer>();
-        issuer.Setup(x => x.CreateAccessToken(220)).Returns(new AccessToken("token-for-220", TimeSpan.FromDays(7)));
-        _interactor = new OAuthInteractor(registry, _codes, issuer.Object, _time, Mock.Of<ILogger<OAuthInteractor>>());
+        issuer.Setup(x => x.CreateAccessToken(new UserLogin(220))).Returns(new AccessToken("token-for-220", TimeSpan.FromDays(7)));
+        _interactor = new OAuthInteractor(registry, _codes, issuer.Object, TestLogins.Interactor(_stamps), _time, Mock.Of<ILogger<OAuthInteractor>>());
     }
 
     private static AuthorizeRequest Valid => new("code", "hress-org", Callback, "st&te=1", Challenge, "S256");
@@ -40,7 +41,7 @@ public class OAuthInteractorTests
     [Fact]
     public async Task Authorize_LoggedIn_RedirectsWithCodeAndUnchangedState()
     {
-        var result = await _interactor.AuthorizeAsync(Valid, 220);
+        var result = await _interactor.AuthorizeAsync(Valid, new UserLogin(220));
 
         Assert.Equal(AuthorizeOutcome.Redirect, result.Outcome);
         Assert.StartsWith(Callback + "?code=", result.Location);
@@ -58,16 +59,14 @@ public class OAuthInteractorTests
     [Fact]
     public async Task Authorize_RedirectUriWithQuery_KeepsIt()
     {
-        var result = await _interactor.AuthorizeAsync(Valid with { RedirectUri = "https://www.hress.org/cb?x=1" }, 220);
+        var result = await _interactor.AuthorizeAsync(Valid with { RedirectUri = "https://www.hress.org/cb?x=1" }, new UserLogin(220));
         Assert.StartsWith("https://www.hress.org/cb?x=1&code=", result.Location);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData(0)]
-    public async Task Authorize_NotLoggedIn_RequiresLoginAndIssuesNoCode(int? userID)
+    [Fact]
+    public async Task Authorize_NotLoggedIn_RequiresLoginAndIssuesNoCode()
     {
-        var result = await _interactor.AuthorizeAsync(Valid, userID);
+        var result = await _interactor.AuthorizeAsync(Valid, null);
         Assert.Equal(new AuthorizeResult(AuthorizeOutcome.LoginRequired), result);
         Assert.Empty(_codes.Stored);
     }
@@ -87,7 +86,7 @@ public class OAuthInteractorTests
         // Also when the rest of the request is wrong: the error must not be sent anywhere.
         foreach (var request in new[] { Valid, Valid with { ResponseType = "token", State = null } })
         {
-            var result = await _interactor.AuthorizeAsync(request with { ClientID = clientID, RedirectUri = redirectUri }, 220);
+            var result = await _interactor.AuthorizeAsync(request with { ClientID = clientID, RedirectUri = redirectUri }, new UserLogin(220));
             Assert.Equal(new AuthorizeResult(AuthorizeOutcome.Refused), result);
         }
         Assert.Empty(_codes.Stored);
@@ -103,7 +102,7 @@ public class OAuthInteractorTests
     [InlineData("code", "s", Challenge, null, "invalid_request&state=s")]
     public async Task Authorize_OtherMistake_RedirectsWithError(string? responseType, string? state, string? challenge, string? method, string expected)
     {
-        var result = await _interactor.AuthorizeAsync(new AuthorizeRequest(responseType, "hress-org", Callback, state, challenge, method), 220);
+        var result = await _interactor.AuthorizeAsync(new AuthorizeRequest(responseType, "hress-org", Callback, state, challenge, method), new UserLogin(220));
         Assert.Equal(new AuthorizeResult(AuthorizeOutcome.Redirect, $"{Callback}?error={expected}"), result);
         Assert.Empty(_codes.Stored);
     }
@@ -197,7 +196,7 @@ public class OAuthInteractorTests
 
     private async Task<string> GetCode()
     {
-        var result = await _interactor.AuthorizeAsync(Valid, 220);
+        var result = await _interactor.AuthorizeAsync(Valid, new UserLogin(220));
         return result.Location!.Split("code=")[1].Split('&')[0];
     }
 

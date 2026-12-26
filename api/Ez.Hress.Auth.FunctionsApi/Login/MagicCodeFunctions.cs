@@ -10,13 +10,13 @@ public class MagicCodeFunctions
 {
     private const string _class = nameof(MagicCodeFunctions);
     private readonly AuthenticationInteractor _authenticationInteractor;
-    private readonly ITokenValidator _tokenValidator;
+    private readonly UserLoginInteractor _userLogins;
     private readonly ILogger<MagicCodeFunctions> _log;
 
-    public MagicCodeFunctions(AuthenticationInteractor authenticationInteractor, ITokenValidator tokenValidator, ILogger<MagicCodeFunctions> log)
+    public MagicCodeFunctions(AuthenticationInteractor authenticationInteractor, UserLoginInteractor userLogins, ILogger<MagicCodeFunctions> log)
     {
         _authenticationInteractor = authenticationInteractor;
-        _tokenValidator = tokenValidator;
+        _userLogins = userLogins;
         _log = log;
     }
 
@@ -31,8 +31,8 @@ public class MagicCodeFunctions
         const string method = nameof(RunCreate);
         RequestUtil.DisableCaching(req);
 
-        var userID = _tokenValidator.GetUserID(RequestUtil.GetAccessToken(req));
-        if (userID == null)
+        var login = await _userLogins.CheckTokenAsync(RequestUtil.GetAccessToken(req));
+        if (login == null)
         {
             _log.LogWarning("[{Class}.{Method}] No valid access token.", _class, method);
             return new UnauthorizedResult();
@@ -40,7 +40,9 @@ public class MagicCodeFunctions
 
         try
         {
-            return new OkObjectResult(await _authenticationInteractor.CreateMagicCodeAsync(userID.Value));
+            var code = await _authenticationInteractor.CreateMagicCodeAsync(login.UserID);
+            // Again: if the login was ended just now, this code may have been saved after the unused ones were cancelled.
+            return await _userLogins.CheckAsync(login) == null ? new UnauthorizedResult() : new OkObjectResult(code);
         }
         catch (Exception ex)
         {

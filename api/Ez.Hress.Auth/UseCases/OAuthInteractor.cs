@@ -15,21 +15,23 @@ public class OAuthInteractor
     private readonly OAuthClientRegistry _clients;
     private readonly IAuthorizationCodeDataAccess _dataAccess;
     private readonly ITokenIssuer _tokenIssuer;
+    private readonly UserLoginInteractor _userLogins;
     private readonly TimeProvider _time;
     private readonly ILogger<OAuthInteractor> _log;
 
-    public OAuthInteractor(OAuthClientRegistry clients, IAuthorizationCodeDataAccess dataAccess, ITokenIssuer tokenIssuer, TimeProvider time, ILogger<OAuthInteractor> log)
+    public OAuthInteractor(OAuthClientRegistry clients, IAuthorizationCodeDataAccess dataAccess, ITokenIssuer tokenIssuer, UserLoginInteractor userLogins, TimeProvider time, ILogger<OAuthInteractor> log)
     {
         _clients = clients;
         _dataAccess = dataAccess;
         _tokenIssuer = tokenIssuer;
+        _userLogins = userLogins;
         _time = time;
         _log = log;
     }
 
     /// <summary>Checks an authorization request and, when the user is logged in, issues a one-use code for the client.</summary>
-    /// <param name="userID">The logged-in user, or null when there is no valid session.</param>
-    public async Task<AuthorizeResult> AuthorizeAsync(AuthorizeRequest request, int? userID)
+    /// <param name="login">The login from the session, or null when there is no valid session.</param>
+    public async Task<AuthorizeResult> AuthorizeAsync(AuthorizeRequest request, UserLogin? login)
     {
         // Client and redirect URI first: until both are known to be registered, nothing may be sent to the redirect URI.
         var client = _clients.Find(request.ClientID);
@@ -46,14 +48,14 @@ public class OAuthInteractor
             return RedirectTo(request, "error", error);
         }
 
-        if (userID is not > 0)
+        if (login == null)
             return new AuthorizeResult(AuthorizeOutcome.LoginRequired);
 
         var code = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         await _dataAccess.SaveAuthorizationCode(Hash(code),
-            new AuthorizationCode(client.ClientID, request.RedirectUri, request.CodeChallenge!, userID.Value, _time.GetUtcNow().Add(CodeLifetime)));
+            new AuthorizationCode(client.ClientID, request.RedirectUri, request.CodeChallenge!, login.UserID, _time.GetUtcNow().Add(CodeLifetime), login.Stamp));
 
-        _log.LogInformation("[{Class}.{Method}] Code issued to client '{ClientID}' for user {UserID}.", _class, nameof(AuthorizeAsync), client.ClientID, userID);
+        _log.LogInformation("[{Class}.{Method}] Code issued to client '{ClientID}' for user {UserID}.", _class, nameof(AuthorizeAsync), client.ClientID, login.UserID);
         return RedirectTo(request, "code", code);
     }
 
@@ -95,8 +97,11 @@ public class OAuthInteractor
         if (!MatchesChallenge(request.CodeVerifier!, issued.CodeChallenge))
             throw new OAuthException(OAuthException.InvalidGrant, "PKCE verifier doesn't match the challenge.");
 
+        var login = await _userLogins.CheckAsync(new UserLogin(issued.UserID, issued.Stamp))
+            ?? throw new OAuthException(OAuthException.InvalidGrant, "The login has been ended.");
+
         _log.LogInformation("[{Class}.{Method}] Token issued to client '{ClientID}' for user {UserID}.", _class, nameof(RedeemCodeAsync), client.ClientID, issued.UserID);
-        return _tokenIssuer.CreateAccessToken(issued.UserID);
+        return _tokenIssuer.CreateAccessToken(login);
     }
 
     private static string? FindError(AuthorizeRequest request)
