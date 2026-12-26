@@ -17,10 +17,10 @@ public class JwtTokenValidatorTests
     private readonly JwtTokenValidator _validator = new(new AuthenticationInfo(Key, "issuer", "audience", "salt"), Mock.Of<ILogger<JwtTokenValidator>>());
 
     [Fact]
-    public void GetUserID_OwnToken_ReturnsUser()
+    public void GetLogin_OwnToken_ReturnsUser()
     {
-        var token = new JwtTokenIssuer(new AuthenticationInfo(Key, "issuer", "audience", "salt")).CreateAccessToken(220).Value;
-        Assert.Equal(220, _validator.GetUserID(token));
+        var token = new JwtTokenIssuer(new AuthenticationInfo(Key, "issuer", "audience", "salt")).CreateAccessToken(new UserLogin(220)).Value;
+        Assert.Equal(220, _validator.GetLogin(token)?.UserID);
     }
 
     [Theory]
@@ -28,9 +28,9 @@ public class JwtTokenValidatorTests
     [InlineData("")]
     [InlineData("garbage")]
     [InlineData("a.b.c")]
-    public void GetUserID_NotAToken_ReturnsNull(string? token)
+    public void GetLogin_NotAToken_ReturnsNull(string? token)
     {
-        Assert.Null(_validator.GetUserID(token));
+        Assert.Null(_validator.GetLogin(token)?.UserID);
     }
 
     [Theory]
@@ -41,34 +41,34 @@ public class JwtTokenValidatorTests
     [InlineData(Key, "issuer", "audience", "220", -5, null)]
     [InlineData(Key, "issuer", "audience", "0", 5, null)]
     [InlineData(Key, "issuer", "audience", "admin", 5, null)]
-    public void GetUserID_ChecksEveryPart(string key, string issuer, string audience, string sub, int minutesUntilExpiry, int? expected)
+    public void GetLogin_ChecksEveryPart(string key, string issuer, string audience, string sub, int minutesUntilExpiry, int? expected)
     {
-        Assert.Equal(expected, _validator.GetUserID(Token(issuer, audience, sub, minutesUntilExpiry, new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)), SecurityAlgorithms.HmacSha256))));
+        Assert.Equal(expected, _validator.GetLogin(Token(issuer, audience, sub, minutesUntilExpiry, new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)), SecurityAlgorithms.HmacSha256)))?.UserID);
     }
 
     [Fact]
-    public void GetUserID_OtherAlgorithmWithRightKey_ReturnsNull()
+    public void GetLogin_OtherAlgorithmWithRightKey_ReturnsNull()
     {
         // HS512 needs a longer key than HS256, so this test uses its own.
         var longKey = Key + Key;
         var validator = new JwtTokenValidator(new AuthenticationInfo(longKey, "issuer", "audience", "salt"), Mock.Of<ILogger<JwtTokenValidator>>());
         string Signed(string algorithm) => Token("issuer", "audience", "220", 5, new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(longKey)), algorithm));
 
-        Assert.Equal(220, validator.GetUserID(Signed(SecurityAlgorithms.HmacSha256)));
-        Assert.Null(validator.GetUserID(Signed(SecurityAlgorithms.HmacSha512)));
+        Assert.Equal(220, validator.GetLogin(Signed(SecurityAlgorithms.HmacSha256))?.UserID);
+        Assert.Null(validator.GetLogin(Signed(SecurityAlgorithms.HmacSha512))?.UserID);
     }
 
     [Fact]
-    public void GetUserID_Unsigned_ReturnsNull()
+    public void GetLogin_Unsigned_ReturnsNull()
     {
-        Assert.Null(_validator.GetUserID(Token("issuer", "audience", "220", 5, null)));
+        Assert.Null(_validator.GetLogin(Token("issuer", "audience", "220", 5, null))?.UserID);
     }
 
     [Fact]
-    public void GetUserID_SessionWithSameKey_IsNotAnAccessToken()
+    public void GetLogin_SessionWithSameKey_IsNotAnAccessToken()
     {
-        var sessions = new SessionInteractor(new SessionInfo(Key, "issuer", TimeSpan.FromDays(1)), Mock.Of<ILogger<SessionInteractor>>());
-        Assert.Null(_validator.GetUserID(sessions.CreateSession(220)));
+        var sessions = new SessionInteractor(new SessionInfo(Key, "issuer", TimeSpan.FromDays(1)), TestLogins.Interactor(), Mock.Of<ILogger<SessionInteractor>>());
+        Assert.Null(_validator.GetLogin(sessions.CreateSession(new UserLogin(220)))?.UserID);
     }
 
     private static string Token(string issuer, string audience, string sub, int minutesUntilExpiry, SigningCredentials? credentials)

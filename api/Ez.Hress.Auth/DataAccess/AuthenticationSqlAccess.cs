@@ -9,6 +9,7 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
 {
     private const string _class = nameof(AuthenticationSqlAccess);
     private const int EmailType = 82;
+    private const string IsActive = "Deleted IS NULL AND ISNULL(IsLocked, 0) = 0";
     private readonly string _connectionString;
     private readonly ILogger<AuthenticationSqlAccess> _log;
 
@@ -21,7 +22,7 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
     public async Task<UserCredentials?> GetUserByUsername(string username)
     {
         _log.LogInformation("[{Class}.{Method}] Getting user by username", _class, nameof(GetUserByUsername));
-        const string sql = "SELECT Id, Username, ApiPassword FROM adm_User WHERE Username = @username";
+        const string sql = "SELECT Id, Username, ApiPassword FROM adm_User WHERE Username = @username AND " + IsActive;
 
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
@@ -77,7 +78,7 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
 
     public async Task<UserCredentials?> GetUserByID(int userID)
     {
-        const string sql = "SELECT Id, Username, ApiPassword FROM adm_User WHERE Id = @userID";
+        const string sql = "SELECT Id, Username, ApiPassword FROM adm_User WHERE Id = @userID AND " + IsActive;
 
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
@@ -107,7 +108,7 @@ public class AuthenticationSqlAccess : IAuthenticationDataAccess
 
     public async Task<bool> ResetPassword(int userID, string newHash)
     {
-        const string sql = "UPDATE adm_User SET ApiPassword = @newHash WHERE Id = @userID AND Deleted IS NULL AND ISNULL(IsLocked, 0) = 0";
+        const string sql = "UPDATE adm_User SET ApiPassword = @newHash WHERE Id = @userID AND " + IsActive;
 
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();

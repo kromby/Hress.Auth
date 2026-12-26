@@ -55,6 +55,8 @@ var host = new HostBuilder()
         services.AddSingleton<PasswordAttemptsInteractor>();
         services.AddSingleton<IPasswordResetDataAccess, PasswordResetTableAccess>();
         services.AddSingleton<PasswordResetInteractor>();
+        services.AddSingleton<ILoginStampDataAccess, LoginStampTableAccess>();
+        services.AddSingleton<UserLoginInteractor>();
         services.AddSingleton<AuthenticationInteractor>();
         services.AddSingleton<SessionInteractor>();
 

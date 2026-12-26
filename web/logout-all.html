@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="is">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Útskrá alls staðar | Hress</title>
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/site.css">
+  <script type="module" src="/js/logout-all.js"></script>
+</head>
+<body>
+  <main>
+    <header class="brand">
+      <img src="/images/logo.png" alt="" width="72" height="72">
+      <div>
+        <p class="name">Hress.Org</p>
+        <p>þar sem hressleikinn býr</p>
+      </div>
+    </header>
+    <section>
+      <h1>Útskrá alls staðar</h1>
+      <noscript><p>Kveikja þarf á JavaScript í vafranum til að nota þessa síðu.</p></noscript>
+      <form id="form" method="post" action="/api/logout/all" hidden>
+        <p>Þetta skráir þig út í öllum vöfrum og tækjum, líka þessum, og í öllum öppum sem nota þessa innskráningu. Gamli vefurinn er ekki hluti af þessu.</p>
+        <button type="submit">Útskrá alls staðar</button>
+        <p id="message" class="message" role="alert"></p>
+      </form>
+      <div id="done" tabindex="-1" hidden>
+        <p>Útskráning tókst alls staðar. Það getur tekið nokkrar mínútur að taka gildi í öppunum.</p>
+        <p><a href="/login">Skrá inn aftur</a></p>
+      </div>
+      <p id="back" hidden><a>Til baka</a></p>
+    </section>
+  </main>
+</body>
+</html>

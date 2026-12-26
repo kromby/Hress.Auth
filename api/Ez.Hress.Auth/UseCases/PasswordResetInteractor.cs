@@ -19,11 +19,12 @@ public class PasswordResetInteractor
     private readonly IAuthenticationDataAccess _dataAccess;
     private readonly IPasswordResetDataAccess _resetDataAccess;
     private readonly PasswordAttemptsInteractor _attempts;
+    private readonly UserLoginInteractor _userLogins;
     private readonly IEmailSender _emailSender;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<PasswordResetInteractor> _log;
 
-    public PasswordResetInteractor(AuthenticationInfo authenticationInfo, IAuthenticationDataAccess dataAccess, IPasswordResetDataAccess resetDataAccess, PasswordAttemptsInteractor attempts, IEmailSender emailSender, TimeProvider timeProvider, ILogger<PasswordResetInteractor> log)
+    public PasswordResetInteractor(AuthenticationInfo authenticationInfo, IAuthenticationDataAccess dataAccess, IPasswordResetDataAccess resetDataAccess, PasswordAttemptsInteractor attempts, UserLoginInteractor userLogins, IEmailSender emailSender, TimeProvider timeProvider, ILogger<PasswordResetInteractor> log)
     {
         ArgumentNullException.ThrowIfNull(authenticationInfo);
         authenticationInfo.Validate();
@@ -32,6 +33,7 @@ public class PasswordResetInteractor
         _dataAccess = dataAccess;
         _resetDataAccess = resetDataAccess;
         _attempts = attempts;
+        _userLogins = userLogins;
         _emailSender = emailSender;
         _timeProvider = timeProvider;
         _log = log;
@@ -68,7 +70,7 @@ public class PasswordResetInteractor
         await Task.WhenAll(recipients.Select(r => TryAsync(() => SendLinkAsync(r, createLink), "Sending the password link", r.UserID)));
     }
 
-    /// <summary>Sets a new password with the code from a link.</summary>
+    /// <summary>Sets a new password with the code from a link, and ends all the user's logins.</summary>
     /// <exception cref="InvalidResetCodeException">The link doesn't work, or not any more.</exception>
     public async Task ResetAsync(string code, string newPassword)
     {
@@ -85,7 +87,9 @@ public class PasswordResetInteractor
 
         // Again: the user may have been locked or deleted after the link was sent.
         var recipient = await _dataAccess.GetPasswordResetRecipient(userID.Value);
-        if (recipient == null || !await _resetDataAccess.RedeemResetCode(userID.Value, saved.Version))
+        // Before the link is used up, so it still works if this fails.
+        var login = recipient == null ? null : await _userLogins.EndAllAsync(userID.Value);
+        if (recipient == null || login == null || !await _resetDataAccess.RedeemResetCode(userID.Value, saved.Version))
         {
             _log.LogWarning("[{Class}.{Method}] Password link of user {UserID} is already used, or the user is not active.", _class, nameof(ResetAsync), userID);
             throw new InvalidResetCodeException();
@@ -100,6 +104,7 @@ public class PasswordResetInteractor
         _log.LogInformation("[{Class}.{Method}] New password set for user {UserID}.", _class, nameof(ResetAsync), userID);
 
         // The password is saved. Nothing after this may make it look like it failed.
+        await _userLogins.EndAllAgainAsync(login);
         await TryAsync(() => _attempts.ResetUserAsync(recipient.Username, recipient.UserID), "Resetting the attempt count", recipient.UserID);
         await TryAsync(() => _emailSender.SendPasswordChangedAsync(recipient), "Sending the password-changed email", recipient.UserID);
     }

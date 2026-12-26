@@ -9,7 +9,7 @@ namespace Ez.Hress.Auth.UnitTest.DataAccess;
 
 public class AuthorizationCodeTableAccessTests
 {
-    private static readonly AuthorizationCode Code = new("app", "https://a.example/cb", "challenge", 220, DateTimeOffset.UnixEpoch);
+    private static readonly AuthorizationCode Code = new("app", "https://a.example/cb", "challenge", 220, DateTimeOffset.UnixEpoch, "stamp");
     private static readonly ETag Tag = new("tag");
 
     private readonly Mock<TableClient> _table = new();

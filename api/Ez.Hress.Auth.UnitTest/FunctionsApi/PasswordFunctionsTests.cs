@@ -21,7 +21,7 @@ public class PasswordFunctionsTests
     private static readonly string NewHash = PasswordHasher.Hash("new password", "salt");
 
     private readonly Mock<IAuthenticationDataAccess> _dataAccess = new();
-    private readonly SessionInteractor _sessions = new(new SessionInfo("session-key-session-key-session-key-0123456789", "issuer", TimeSpan.FromDays(30)), Mock.Of<ILogger<SessionInteractor>>());
+    private readonly SessionInteractor _sessions = TestLogins.Sessions();
     private readonly PasswordFunctions _functions;
 
     public PasswordFunctionsTests()
@@ -29,7 +29,7 @@ public class PasswordFunctionsTests
         _dataAccess.Setup(x => x.GetUserByID(220)).ReturnsAsync(new UserCredentials(220, "user", OldHash));
         _dataAccess.Setup(x => x.SavePassword(220, OldHash, NewHash)).ReturnsAsync(true);
         var interactor = new AuthenticationInteractor(Info,
-            _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), Mock.Of<ITokenIssuer>(), InMemoryPasswordAttempts.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
+            _dataAccess.Object, Mock.Of<IPasswordResetDataAccess>(), Mock.Of<ITokenIssuer>(), InMemoryPasswordAttempts.Interactor(), TestLogins.Interactor(), Mock.Of<ILogger<AuthenticationInteractor>>());
         _functions = new PasswordFunctions(interactor, _sessions, new PublicSite("https://auth.example"), Mock.Of<ILogger<PasswordFunctions>>());
     }
 
@@ -75,7 +75,7 @@ public class PasswordFunctionsTests
     [Fact]
     public async Task RunChange_AccessTokenInsteadOfSession_Returns401()
     {
-        var accessToken = new JwtTokenIssuer(Info).CreateAccessToken(220).Value;
+        var accessToken = new JwtTokenIssuer(Info).CreateAccessToken(new UserLogin(220)).Value;
         var inHeader = Request(ValidBody, session: null);
         inHeader.Headers["X-Custom-Authorization"] = "token " + accessToken;
 
@@ -114,7 +114,7 @@ public class PasswordFunctionsTests
         _dataAccess.VerifyNoOtherCalls();
     }
 
-    private HttpRequest Request(string body, string contentType = "application/json") => Request(body, _sessions.CreateSession(220), contentType);
+    private HttpRequest Request(string body, string contentType = "application/json") => Request(body, _sessions.CreateSession(new UserLogin(220)), contentType);
 
     private static HttpRequest Request(string body, string? session, string contentType = "application/json")
     {
