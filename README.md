@@ -35,6 +35,41 @@ Each user can have a **login stamp**: a random value in the `LoginStamps` table 
 - If Table Storage or the database is down, the auth service refuses to continue. An app decides for itself what to do when it gets no answer.
 - Not covered: the old site's own login, **which can also give a new login to Hress.Org** through a magic code (its link to Harðhausar), and push notifications an app has already set up on a device.
 
+#### Block a user or end their logins by hand
+
+There is no admin page. Find the user's ID first, and replace `123` with it below.
+
+```sql
+SELECT Id, Username, IsLocked, Deleted, LastLoggedIn FROM adm_User WHERE Username = 'username'
+```
+
+**Block:** the user can't log in, and the logins they have are refused. Works right away here, and within about a minute on Hress.Org.
+
+```sql
+UPDATE adm_User SET IsLocked = 1 WHERE Id = 123
+```
+
+**End all logins** without blocking, for example after a lost phone. Give the user a new stamp, then cancel their unused magic codes:
+
+```bash
+az storage entity insert --account-name ezsthressauth --table-name LoginStamps --if-exists replace \
+  --entity PartitionKey=123 RowKey=stamp Stamp="manual-$(openssl rand -hex 16)"
+```
+
+```sql
+UPDATE adm_MagicCode SET DeletedBy = InsertedBy WHERE InsertedBy = 123 AND Deleted > GETDATE() AND DeletedBy IS NULL
+```
+
+**Unblock:** end all logins as above first, or logins from before the block that haven't expired can work again. Then:
+
+```sql
+UPDATE adm_User SET IsLocked = 0 WHERE Id = 123
+```
+
+- A new stamp must never be one the user has had before, and don't delete the row: that makes logins from before the first stamp work again.
+- One login can't be ended by itself, only all of them.
+- The old site doesn't check `IsLocked`, so a blocked user can still use it, but can't get from there to Hress.Org.
+
 ### Limit on password guesses
 
 `POST /api/login` and `PUT /api/password` allow 5 attempts. After that each attempt starts a wait: 30 seconds, then double each time up to 15 minutes. During the wait the answer is 429 with `Retry-After`, even for the correct password. A correct password or a day without attempts starts the count over.
